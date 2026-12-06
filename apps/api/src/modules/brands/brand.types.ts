@@ -7,16 +7,19 @@ export interface BrandWithCount extends Brand {
 export interface CreateBrandData {
   name: string;
   slug: string;
-  description?: string;
-  logoUrl?: string;
+  description?: string | null;
+  logoUrl?: string | null;
+  isActive?: boolean | null;
 }
 
 export interface UpdateBrandData {
   name?: string;
   slug?: string;
-  description?: string;
-  logoUrl?: string;
-  isActive?: boolean;
+  /** null limpia el campo */
+  description?: string | null;
+  logoUrl?: string | null;
+  /** null equivale a no enviarlo (columna NOT NULL) */
+  isActive?: boolean | null;
 }
 
 export interface BrandFilters {

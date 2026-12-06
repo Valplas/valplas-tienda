@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { generateSlug } from '@/lib/utils';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 interface BrandFormProps {
   brand?: Brand;
@@ -23,7 +23,7 @@ export function BrandForm({ brand, onSubmit, onCancel, isLoading }: BrandFormPro
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitted },
     control,
     setValue,
     watch
@@ -47,14 +47,14 @@ export function BrandForm({ brand, onSubmit, onCancel, isLoading }: BrandFormPro
   });
 
   const name = useWatch({ control, name: 'name' });
-  const slug = useWatch({ control, name: 'slug' });
 
-  // Auto-generate slug from name
+  // Al crear, el slug sigue al nombre hasta que el usuario lo edite a mano (vaciarlo lo
+  // vuelve a enganchar). Al editar no se toca: cambiarlo rompe URLs existentes.
+  const slugEditedManually = useRef(false);
   useEffect(() => {
-    if (!brand && name && !slug) {
-      setValue('slug', generateSlug(name));
-    }
-  }, [name, slug, brand, setValue]);
+    if (brand || slugEditedManually.current) return;
+    setValue('slug', generateSlug(name ?? ''), { shouldValidate: isSubmitted });
+  }, [name, brand, setValue, isSubmitted]);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
@@ -74,7 +74,16 @@ export function BrandForm({ brand, onSubmit, onCancel, isLoading }: BrandFormPro
         <Label htmlFor="slug">
           Slug <span className="text-red-500">*</span>
         </Label>
-        <Input id="slug" {...register('slug')} placeholder="philips" disabled={isLoading} />
+        <Input
+          id="slug"
+          {...register('slug', {
+            onChange: (e) => {
+              slugEditedManually.current = e.target.value !== '';
+            }
+          })}
+          placeholder="philips"
+          disabled={isLoading}
+        />
         {errors.slug && (
           <p className="text-sm text-red-500 absolute bottom-0">{errors.slug.message}</p>
         )}
