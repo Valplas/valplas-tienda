@@ -15,6 +15,29 @@ envío y pago salen de los mismos servicios que usa el checkout web.
 
 Swagger: `GET /api/docs`, tag **Bot**.
 
+### Resumen de endpoints
+
+Todos van bajo la base URL y llevan el header `X-Api-Key`.
+
+| Método | Ruta                                                                       | Para qué                                                      |
+| ------ | -------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| GET    | [`/catalog/status`](#get-catalogstatus)                                    | Versión del catálogo: saber cuándo volver a descargarlo       |
+| GET    | [`/catalog/categories`](#get-catalogcategories)                            | Árbol de categorías                                           |
+| GET    | [`/catalog/products`](#get-catalogproducts)                                | Buscar o listar productos (texto libre del cliente)           |
+| GET    | [`/catalog/products/:id`](#get-catalogproductsid)                          | Detalle de un producto con precio y stock actuales            |
+| GET    | [`/store/info`](#get-storeinfo)                                            | Horarios, reparto, medios de pago y contacto del negocio      |
+| POST   | [`/customers`](#post-customers-buscar-o-crear-por-teléfono)                | Buscar o crear el cliente por teléfono                        |
+| GET    | [`/customers/by-phone/:phone`](#get-customersby-phonephone)                | Buscar el cliente sin crearlo                                 |
+| GET    | [`/customers/:id/addresses`](#get-customersidaddresses)                    | Direcciones del cliente                                       |
+| POST   | [`/customers/:id/addresses`](#post-customersidaddresses)                   | Agregar una dirección                                         |
+| GET    | [`/customers/:id/orders`](#get-customersidorders)                          | Historial de órdenes del cliente                              |
+| POST   | [`/quote`](#post-quote)                                                    | Cotizar el carrito: precios, stock y envío (no crea nada)     |
+| POST   | [`/orders`](#post-orders)                                                  | Crear la orden y obtener el link de pago                      |
+| GET    | [`/orders/:orderNumber`](#get-ordersordernumbercustomer_id)                | Estado y detalle de una orden                                 |
+| POST   | [`/orders/:orderNumber/payment-link`](#post-ordersordernumberpayment-link) | Generar un link de pago nuevo                                 |
+| POST   | [`/orders/:orderNumber/cancel`](#post-ordersordernumbercancel)             | Cancelar una orden sin pagar                                  |
+| ←      | [Webhook `order.status_changed`](#7-webhook-saliente-api--bot)             | La API le avisa al bot cada cambio de estado de una orden WSP |
+
 ---
 
 ## 1. Autenticación
@@ -28,6 +51,11 @@ canal privado.
 - Sin key o con una key inválida: `401 INVALID_API_KEY`. Si la API del bot está deshabilitada en ese
   ambiente: `503 BOT_API_DISABLED`.
 - No uses cookies ni token CSRF: estas rutas no los usan.
+
+```bash
+curl -H "X-Api-Key: $VALPLAS_BOT_KEY" \
+  "https://valplas-tienda-develop.up.railway.app/api/bot/catalog/status"
+```
 
 ## 2. Convenciones
 
@@ -452,7 +480,8 @@ disponibilidad real de envío salen siempre de `POST /quote` con `postcode`. Del
 { "phone": "5491122334455", "first_name": "Juan", "last_name": "Pérez", "email": "juan@mail.com" }
 ```
 
-`last_name` y `email` son opcionales.
+`last_name` y `email` son opcionales. Límites: `phone` de 8 a 20 caracteres, `first_name` de 1 a 100,
+`last_name` hasta 100, `email` hasta 255 (se guarda en minúscula).
 
 - **200** `{ customer, created: false }`: el teléfono ya existía. **No se modifica ningún dato** del
   cliente (ni el nombre que mandaste).
@@ -487,7 +516,13 @@ reintentá sin email), `409 PHONE_IN_USE` (el número es de una cuenta del staff
 
 #### `GET /customers/by-phone/:phone`
 
-Solo busca, no crea. Devuelve `{ customer }` o `404 CUSTOMER_NOT_FOUND`.
+Solo busca, no crea. Devuelve `{ customer }` o `404 CUSTOMER_NOT_FOUND`. Misma comparación por número
+nacional que `POST /customers`. Otros errores: `400 INVALID_PHONE`, `403 CUSTOMER_INACTIVE`.
+
+> **Errores comunes a todas las rutas `/customers/:id/…`** (y a `/quote` cuando manda
+> `shipping_address_id`): `404 CUSTOMER_NOT_FOUND` si el id no existe, no es un cliente o la cuenta se
+> unificó con otra (volvé a identificarlo con `POST /customers`), y `403 CUSTOMER_INACTIVE` si la cuenta
+> está desactivada.
 
 #### `GET /customers/:id/addresses`
 
@@ -533,8 +568,10 @@ Direcciones activas, paginadas.
 }
 ```
 
-- Obligatorios: `street`, `street_number`, `city`, `province`, `postcode` (4 a 8 dígitos).
-- `alias` es opcional (default `"WhatsApp"`). La primera dirección del cliente queda como default.
+- Obligatorios: `street` (2 a 100 caracteres), `street_number` (1 a 10), `city` (2 a 100), `province`,
+  `postcode` (4 a 8 dígitos).
+- Opcionales: `alias` (2 a 50, default `"WhatsApp"`), `floor` y `apartment` (hasta 10), `notes` (hasta
+  500), `is_default` (booleano). La primera dirección del cliente queda como default.
 - `province` tiene que ser una de: Buenos Aires, CABA, Catamarca, Chaco, Chubut, Córdoba, Corrientes,
   Entre Ríos, Formosa, Jujuy, La Pampa, La Rioja, Mendoza, Misiones, Neuquén, Río Negro, Salta, San Juan,
   San Luis, Santa Cruz, Santa Fe, Santiago del Estero, Tierra del Fuego, Tucumán.
@@ -576,9 +613,13 @@ Cada ítem va por presentación (`price_list_id` + `quantity` en bultos) **o** p
 (`{ "product_id": "…", "units": 12 }`), nunca ambos en el mismo ítem (ver §4). El formato anterior sigue
 funcionando sin cambios.
 
-- Para cotizar el envío mandá `shipping_address_id` (requiere `customer_id`) o solo `postcode`. Sin
-  ninguno de los dos, `shipping` vuelve `null`.
-- Máximo 50 ítems.
+- Para cotizar el envío mandá `shipping_address_id` (requiere `customer_id`) o solo `postcode` (4 a 8
+  dígitos). Sin ninguno de los dos, `shipping` vuelve `null`.
+- Máximo 50 ítems. `quantity`: de 1 a 10000 bultos. `units`: de 1 a 100000.
+- Errores del request (no de los ítems): `400 VALIDATION_ERROR` (por ejemplo, `shipping_address_id` sin
+  `customer_id`), `400 INVALID_SHIPPING_ADDRESS` (la dirección no es del cliente o está inactiva),
+  `404 CUSTOMER_NOT_FOUND`, `403 CUSTOMER_INACTIVE`. Los problemas de cada ítem no son errores HTTP:
+  vuelven en `problems` con `200`.
 
 ```json
 {
@@ -650,8 +691,8 @@ funcionando sin cambios.
   es la suma de `units` de sus líneas. Un ítem `units` fusionado con uno anterior del mismo producto
   conserva su propio `units`, con `breakdown: []`, `subtotal: 0` y `mergedInto`.
 - `label` y `description` de cada línea salen de la presentación (pueden ser `null` si no hay datos).
-- **`orderable: false`** = hay `problems`. Mostrale al cliente qué pasa y ajustá el carrito antes de crear
-  la orden. Cada problema tiene `code` y datos del ítem:
+- **`orderable: false`** = hay `problems` (o ninguna línea se pudo cotizar). Mostrale al cliente qué pasa
+  y ajustá el carrito antes de crear la orden. Cada problema tiene `code` y datos del ítem:
   - `PRODUCT_NOT_FOUND` `{ productId }`
   - `PRODUCT_UNAVAILABLE` `{ productId, productName }`
   - `PRICE_TIER_NOT_FOUND` `{ productId, productName, priceListId }`. En modo `units` no hay lista
@@ -772,7 +813,12 @@ y `orderable: false`.
 - `items` acepta los mismos dos formatos que `/quote` (por presentación o `{ product_id, units }`). Con
   `units` la orden se arma con la misma combinación que cotizó `/quote`, así que se cobra lo mismo.
   Cada línea de la orden guarda el nombre de su presentación (`presentationLabel`).
-- El medio de pago es siempre Mercado Pago. `shipping_carrier_id` sale de `quote.shipping.options`.
+- El medio de pago es siempre Mercado Pago. `shipping_carrier_id` sale de `quote.shipping.options`
+  (`carrierId`).
+- Obligatorios: `customer_id`, `shipping_address_id`, `shipping_carrier_id`, `items` (1 a 50) e
+  `idempotency_key`. `notes` es opcional (hasta 500 caracteres).
+- Si algún ítem tiene un problema, la orden **no se crea** y se responde el error del primer problema
+  (mismos códigos que `problems` de `/quote`). Cotizá antes para mostrarle todo junto al cliente.
 - La orden queda en `pending_payment` y **reserva el stock** hasta que se paga, se cancela o vence.
 
 **201**: orden creada.
@@ -828,7 +874,7 @@ y `orderable: false`.
 
 Errores: `400 INVALID_SHIPPING_ADDRESS` (la dirección no es del cliente o está inactiva),
 `400 INVALID_CARRIER`, `400 PRODUCT_NOT_FOUND`, `400 PRODUCT_UNAVAILABLE`, `400 PRICE_TIER_NOT_FOUND`,
-`400 POSTCODE_NOT_COVERED`, `400 SHIPPING_RATE_NOT_FOUND`, `409 INSUFFICIENT_STOCK`,
+`400 POSTCODE_NOT_COVERED`, `400 NO_SHIPPING_ZONES`, `400 SHIPPING_RATE_NOT_FOUND`, `409 INSUFFICIENT_STOCK`,
 `409 IDEMPOTENCY_KEY_CONFLICT`, `409 UNITS_PLAN_MISMATCH` (modo `units`: las presentaciones
 cambiaron desde la cotización; volvé a cotizar; `error.details` solo trae `productId`), `422 UNITS_NOT_ACHIEVABLE` (modo `units`: no hay
 combinación exacta; `error.details` trae `productId`, `requested`, `nearestBelow`, `nearestAbove`),
@@ -840,6 +886,10 @@ Estado y detalle (el mismo objeto `order`). `items[].presentationLabel` es el no
 presentación **al momento de la compra** (se guarda con la orden y no cambia si después se renombra); es
 `null` en órdenes anteriores a esta función o sin presentación. Si la orden no existe o es de otro cliente:
 `404 ORDER_NOT_FOUND`.
+
+`customer_id` es obligatorio en todas las rutas `/orders/:orderNumber…`. `orderNumber` tiene el formato
+`AAA-YYYYMMDD-NNNNNN` (sin importar mayúsculas: `wsp-…` también vale); otro formato responde
+`400 VALIDATION_ERROR`. Sirve para órdenes de cualquier canal (`WSP-`, `VLP-`…) mientras sean del cliente.
 
 #### `POST /orders/:orderNumber/payment-link`
 
@@ -874,8 +924,13 @@ Errores:
 ```
 
 Cancela una orden **pendiente de pago** y libera el stock reservado. Devuelve `{ order }` con
-`status: "cancelled"`. Si la orden ya está paga: `409 ORDER_NOT_CANCELLABLE` (las devoluciones las
-gestiona el equipo de Valplas).
+`status: "cancelled"`. `reason` es opcional (hasta 300 caracteres) y queda en el historial de la orden.
+Si la orden ya está paga: `409 ORDER_NOT_CANCELLABLE` (las devoluciones las gestiona el equipo de
+Valplas).
+
+Si el pago se confirma en el mismo instante en que se cancela, puede volver `409 ORDER_STATUS_CONFLICT` o
+`400 ORDER_NOT_CANCELLABLE`: consultá la orden con `GET /orders/:orderNumber` y respondé según su estado
+real.
 
 ## 6. Idempotencia
 
@@ -1000,9 +1055,10 @@ horas respecto del hecho real (polling cada 30–360 min según el estado).
 | 409  | `IDEMPOTENCY_KEY_CONFLICT`                                               | Generar una clave nueva                                                                                        |
 | 409  | `EMAIL_IN_USE` / `PHONE_IN_USE`                                          | Crear el cliente sin email / derivar a un asesor                                                               |
 | 409  | `ORDER_NOT_PAYABLE` / `ORDER_PAYMENT_EXPIRED` / `ORDER_NOT_CANCELLABLE`  | Informar el estado; ofrecer una orden nueva si corresponde                                                     |
+| 409  | `ORDER_STATUS_CONFLICT`                                                  | El estado cambió durante el request: consultar la orden y responder según su estado real                       |
 | 422  | `UNITS_NOT_ACHIEVABLE`                                                   | No hay combinación exacta para esas unidades: ofrecer `nearestBelow` / `nearestAbove`                          |
 | 429  | `RATE_LIMIT_EXCEEDED`                                                    | Esperar y reintentar con backoff                                                                               |
-| 500  | `INTERNAL_ERROR`                                                         | Reintentar con backoff; si persiste, avisar al equipo de Valplas                                               |
+| 500  | `INTERNAL_ERROR` / `ORDER_OPERATION_FAILED`                              | Reintentar con backoff; si persiste, avisar al equipo de Valplas                                               |
 | 502  | `PAYMENT_PROVIDER_ERROR`                                                 | Reintentar el link en unos minutos                                                                             |
 | 503  | `BOT_API_DISABLED`                                                       | La API del bot no está habilitada en ese ambiente                                                              |
 
