@@ -3,15 +3,26 @@
 import { get, post, put, del } from '../api';
 import type { Category } from '@/types';
 
+type CategoryNode = Category & { children?: CategoryNode[] };
+
+/** Recorre el árbol en preorden: cada padre seguido de sus subcategorías. */
+function flattenCategoryTree(nodes: CategoryNode[]): Category[] {
+  return nodes.flatMap(({ children, ...category }) => [
+    category,
+    ...flattenCategoryTree(children ?? [])
+  ]);
+}
+
 /**
- * Obtener árbol completo de categorías
- * API returns: { success: true, data: { categories: Category[] } }
+ * Obtener todas las categorías como lista plana (cada una con su parentId).
+ * La API devuelve el árbol (raíces con `children` anidados); se aplana acá para que
+ * las subcategorías no se pierdan en los consumidores, que trabajan con la lista.
  */
 export async function getCategories(): Promise<Category[]> {
-  const response = await get<{ categories: Category[] }>('/categories');
+  const response = await get<{ categories: CategoryNode[] }>('/categories');
 
   if (response.success && response.data) {
-    return response.data.categories ?? [];
+    return flattenCategoryTree(response.data.categories ?? []);
   }
 
   throw new Error(response.error?.message || 'Error al obtener categorías');
