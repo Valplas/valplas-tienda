@@ -5,6 +5,7 @@
 // - usuarios legacy de test `vitest.*@sinmail.local` (createLegacyUser)
 // - cuentas absorbidas en un merge de test (email NULL, merged_into_id → usuario de test)
 // - carriers/zonas de envío con prefijo `vitest-`
+// - categorías/marcas con slug `vitest-`
 //
 // IMPORTANTE: no borrar por `%test.com` — los usuarios seed (cliente@test.com,
 // maria@test.com) usan ese dominio y el cleanup viejo los destruía, rompiendo
@@ -42,4 +43,6 @@ afterEach(async () => {
   // Definiciones de atributos de test: después de productos (valores RESTRICT), antes de categorías
   await query("DELETE FROM attribute_definitions WHERE key LIKE 'vitest\\_%'");
   await query("DELETE FROM categories WHERE slug LIKE 'vitest-%'");
+  // Marcas de test: después de productos (brand_id)
+  await query("DELETE FROM brands WHERE slug LIKE 'vitest-%'");
 });

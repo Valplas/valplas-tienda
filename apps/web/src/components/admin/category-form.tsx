@@ -19,7 +19,7 @@ import {
 import { TagsInput } from '@/components/admin/tags-input';
 import { generateSlug } from '@/lib/utils';
 import { getDescendantIds } from '@/lib/utils/tree';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 interface CategoryFormProps {
   category?: Category;
@@ -39,7 +39,7 @@ export function CategoryForm({
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitted },
     control,
     setValue,
     watch
@@ -72,14 +72,14 @@ export function CategoryForm({
   const tagsUnavailable = !!category && category.tags === undefined;
 
   const name = useWatch({ control, name: 'name' });
-  const slug = useWatch({ control, name: 'slug' });
 
-  // Auto-generate slug from name
+  // Al crear, el slug sigue al nombre hasta que el usuario lo edite a mano (vaciarlo lo
+  // vuelve a enganchar). Al editar no se toca: cambiarlo rompe URLs existentes.
+  const slugEditedManually = useRef(false);
   useEffect(() => {
-    if (!category && name && !slug) {
-      setValue('slug', generateSlug(name));
-    }
-  }, [name, slug, category, setValue]);
+    if (category || slugEditedManually.current) return;
+    setValue('slug', generateSlug(name ?? ''), { shouldValidate: isSubmitted });
+  }, [name, category, setValue, isSubmitted]);
 
   // Get available parent categories (exclude self and descendants)
   const availableParents = allCategories.filter((c) => {
@@ -118,7 +118,11 @@ export function CategoryForm({
         </Label>
         <Input
           id="slug"
-          {...register('slug')}
+          {...register('slug', {
+            onChange: (e) => {
+              slugEditedManually.current = e.target.value !== '';
+            }
+          })}
           placeholder="articulos-plasticos"
           disabled={isLoading}
         />

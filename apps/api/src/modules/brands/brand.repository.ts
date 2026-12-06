@@ -191,7 +191,7 @@ export async function createBrand(data: CreateBrandData): Promise<Brand> {
     `INSERT INTO brands (name, slug, description, logo_url, is_active)
      VALUES ($1, $2, $3, $4, $5)
      RETURNING *`,
-    [data.name, data.slug, data.description || null, data.logoUrl || null, true]
+    [data.name, data.slug, data.description || null, data.logoUrl || null, data.isActive ?? true]
   );
 
   return result.rows[0];
@@ -229,7 +229,7 @@ export async function updateBrand(id: string, data: UpdateBrandData): Promise<Br
     paramIndex++;
   }
 
-  if (data.isActive !== undefined) {
+  if (data.isActive != null) {
     updates.push(`is_active = $${paramIndex}`);
     params.push(data.isActive);
     paramIndex++;

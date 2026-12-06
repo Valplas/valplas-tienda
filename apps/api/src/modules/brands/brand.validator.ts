@@ -12,9 +12,12 @@ export const createBrandSchema = z.object({
     .max(100, 'Slug no puede exceder 100 caracteres')
     .regex(/^[a-z0-9-]+$/, 'Slug solo puede contener minúsculas, números y guiones'),
 
-  description: z.string().max(1000, 'Descripción no puede exceder 1000 caracteres').optional(),
+  // Opcionales: aceptan null (o ausencia) además del valor
+  description: z.string().max(1000, 'Descripción no puede exceder 1000 caracteres').nullish(),
 
-  logoUrl: z.string().url('Debe ser una URL válida').max(500).optional()
+  logoUrl: z.string().url('Debe ser una URL válida').max(500).nullish(),
+
+  isActive: z.boolean().nullish()
 });
 
 /**
@@ -29,9 +32,10 @@ export const updateBrandSchema = z
       .max(100)
       .regex(/^[a-z0-9-]+$/)
       .optional(),
-    description: z.string().max(1000).optional(),
-    logoUrl: z.string().url().max(500).optional(),
-    isActive: z.boolean().optional()
+    // null limpia description/logoUrl; en isActive equivale a no enviarlo
+    description: z.string().max(1000).nullish(),
+    logoUrl: z.string().url().max(500).nullish(),
+    isActive: z.boolean().nullish()
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Debe proporcionar al menos un campo para actualizar'

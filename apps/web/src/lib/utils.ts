@@ -45,5 +45,6 @@ export function generateSlug(text: string): string {
     .replace(/[\u0300-\u036f]/g, '') // Remove accents
     .replace(/[^a-z0-9\s-]/g, '') // Remove special chars
     .replace(/\s+/g, '-') // Spaces to hyphens
-    .replace(/-+/g, '-'); // Multiple hyphens to single
+    .replace(/-+/g, '-') // Multiple hyphens to single
+    .replace(/^-|-$/g, ''); // No leading/trailing hyphen
 }

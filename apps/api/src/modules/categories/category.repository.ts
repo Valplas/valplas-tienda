@@ -132,8 +132,8 @@ export async function createCategory(data: CreateCategoryData): Promise<Category
       data.description || null,
       data.imageUrl || null,
       data.parentId || null,
-      data.displayOrder || 0,
-      true,
+      data.displayOrder ?? 0,
+      data.isActive ?? true,
       data.tags ?? []
     ]
   );
@@ -182,19 +182,19 @@ export async function updateCategory(
     paramIndex++;
   }
 
-  if (data.displayOrder !== undefined) {
+  if (data.displayOrder != null) {
     updates.push(`display_order = $${paramIndex}`);
     params.push(data.displayOrder);
     paramIndex++;
   }
 
-  if (data.isActive !== undefined) {
+  if (data.isActive != null) {
     updates.push(`is_active = $${paramIndex}`);
     params.push(data.isActive);
     paramIndex++;
   }
 
-  if (data.tags !== undefined) {
+  if (data.tags != null) {
     updates.push(`tags = $${paramIndex}`);
     params.push(data.tags);
     paramIndex++;
