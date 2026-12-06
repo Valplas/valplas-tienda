@@ -35,7 +35,7 @@ export async function getCategoryById(id: string): Promise<Category> {
 export async function createCategory(data: {
   name: string;
   slug: string;
-  parentId?: string;
+  parentId?: string | null;
   isActive?: boolean;
   displayOrder?: number;
   description?: string | null;

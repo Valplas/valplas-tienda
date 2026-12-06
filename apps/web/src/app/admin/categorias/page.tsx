@@ -96,7 +96,7 @@ export default function CategoriasPage() {
       const payload = {
         name: data.name,
         slug: data.slug,
-        parentId: data.parentId ?? undefined,
+        parentId: data.parentId,
         isActive: data.isActive,
         displayOrder: data.displayOrder,
         description: data.description || null,
