@@ -64,8 +64,8 @@ export async function getAdminBrands(params?: {
 export async function createBrand(data: {
   name: string;
   slug: string;
-  logoUrl?: string;
-  description?: string;
+  logoUrl?: string | null;
+  description?: string | null;
   isActive?: boolean;
 }) {
   const res = await post<{ brand: Brand }>('/brands', data);
@@ -78,8 +78,8 @@ export async function updateBrand(
   data: Partial<{
     name: string;
     slug: string;
-    logoUrl: string;
-    description: string;
+    logoUrl: string | null;
+    description: string | null;
     isActive: boolean;
   }>
 ) {

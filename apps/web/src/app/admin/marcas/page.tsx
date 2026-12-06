@@ -75,8 +75,9 @@ export default function MarcasPage() {
       const payload = {
         name: data.name,
         slug: data.slug,
-        logoUrl: data.logoUrl || undefined,
-        description: data.description || undefined,
+        // null (no undefined) para que vaciar el campo lo limpie al editar
+        logoUrl: data.logoUrl || null,
+        description: data.description || null,
         isActive: data.isActive
       };
 
