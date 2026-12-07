@@ -76,8 +76,6 @@ type SingleProductResponse = { product: DetailRawProduct };
 // imágenes como objetos. ProductDetail espera category/brand anidados,
 // images como string[] y tiers (no priceTiers), así que adaptamos.
 interface DetailRawProduct extends RawProduct {
-  categoryName?: string;
-  brandName?: string;
   sku?: string;
   availableStock?: number;
   description?: string;
@@ -142,7 +140,9 @@ interface RawProduct {
   price?: number; // precio de venta calculado por el server — solo en el detalle público
   isActive: boolean;
   categoryId?: string;
+  categoryName?: string;
   brandId?: string;
+  brandName?: string;
   availableStock?: number;
   images?: RawProductImage[];
   priceTiers?: Array<{
@@ -185,6 +185,9 @@ export function normalizeProduct(raw: RawProduct): Product {
     isActive: raw.isActive,
     categoryId: raw.categoryId ?? '',
     brandId: raw.brandId ?? '',
+    // La API manda categoría/marca como campos planos; la UI los lee anidados
+    category: raw.categoryId ? { id: raw.categoryId, name: raw.categoryName ?? '' } : null,
+    brand: raw.brandId ? { id: raw.brandId, name: raw.brandName ?? '' } : null,
     availableStock: raw.availableStock ?? 0,
     imageUrl: raw.images?.[0]?.url ?? '',
     images: Array.isArray(raw.images) ? raw.images.map(mapRawImage) : [],

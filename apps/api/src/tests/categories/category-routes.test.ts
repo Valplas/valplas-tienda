@@ -32,12 +32,16 @@ afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-async function call(path: string, method: string, body: unknown) {
-  const token = generateAccessToken({ id: ADMIN_ID, email: 'a@vitest.local', role: 'admin' });
+async function call(path: string, method: string, body?: unknown, admin = true) {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (admin) {
+    const token = generateAccessToken({ id: ADMIN_ID, email: 'a@vitest.local', role: 'admin' });
+    headers.authorization = `Bearer ${token}`;
+  }
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-    body: JSON.stringify(body)
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { status: response.status, body: (await response.json()) as any };
@@ -103,5 +107,31 @@ describe('categorías admin', () => {
       imageUrl: null,
       displayOrder: 3
     });
+  });
+});
+
+describe('listado con inactivas', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const slugsOf = (body: any): string[] => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const walk = (nodes: any[]): string[] =>
+      nodes.flatMap((n) => [n.slug, ...walk(n.children ?? [])]);
+    return walk(body.data.categories);
+  };
+
+  it('include_inactive=true devuelve las inactivas solo a admin', async () => {
+    const slug = `vitest-cat-${uniqueSuffix()}`;
+    await call('', 'POST', { name: 'Vitest Inactiva', slug, isActive: false });
+
+    const admin = await call('?include_inactive=true', 'GET');
+    expect(admin.status).toBe(200);
+    expect(slugsOf(admin.body)).toContain(slug);
+
+    const adminSinParam = await call('', 'GET');
+    expect(slugsOf(adminSinParam.body)).not.toContain(slug);
+
+    const publico = await call('?include_inactive=true', 'GET', undefined, false);
+    expect(publico.status).toBe(200);
+    expect(slugsOf(publico.body)).not.toContain(slug);
   });
 });
