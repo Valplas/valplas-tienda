@@ -9,7 +9,11 @@ function canSeeTags(req: Request): boolean {
 
 export async function listCategories(req: Request, res: Response, next: NextFunction) {
   try {
-    const categories = await categoryService.listCategories(canSeeTags(req));
+    const isAdmin = canSeeTags(req);
+    // Las inactivas solo para admin/owner que las pide: el sitio público nunca las ve,
+    // aunque el usuario logueado sea admin.
+    const includeInactive = isAdmin && req.query.include_inactive === 'true';
+    const categories = await categoryService.listCategories(isAdmin, includeInactive);
     return res.json(ApiResponse.success({ categories }));
   } catch (error) {
     next(error);

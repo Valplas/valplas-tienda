@@ -38,7 +38,8 @@ export default function CategoriasPage() {
   const loadCategories = async () => {
     setIsLoading(true);
     try {
-      const data = await getCategories();
+      // Con inactivas: si no, al desactivar una categoría desaparece y no se puede reactivar
+      const data = await getCategories({ includeInactive: true });
       setCategories(data);
 
       // Build tree

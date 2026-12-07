@@ -15,8 +15,11 @@ function withoutTags(category: Category): Category {
   return rest;
 }
 
-export async function listCategories(includeTags = false): Promise<CategoryWithChildren[]> {
-  const categories = await categoryRepository.findAllCategories();
+export async function listCategories(
+  includeTags = false,
+  includeInactive = false
+): Promise<CategoryWithChildren[]> {
+  const categories = await categoryRepository.findAllCategories(includeInactive);
   return categoryRepository.buildCategoryTree(
     includeTags ? categories : categories.map(withoutTags)
   );
