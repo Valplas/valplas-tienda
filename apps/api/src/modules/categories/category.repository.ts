@@ -25,11 +25,11 @@ function transformCategoryRow(row: Record<string, unknown>): Category {
 /**
  * Obtener todas las categorías (para construir árbol)
  */
-export async function findAllCategories(): Promise<Category[]> {
+export async function findAllCategories(includeInactive = false): Promise<Category[]> {
   const result = await query(
     `SELECT *
      FROM categories
-     WHERE deleted_at IS NULL AND is_active = true
+     WHERE deleted_at IS NULL ${includeInactive ? '' : 'AND is_active = true'}
      ORDER BY display_order ASC, name ASC`
   );
 

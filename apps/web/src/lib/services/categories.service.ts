@@ -18,8 +18,12 @@ function flattenCategoryTree(nodes: CategoryNode[]): Category[] {
  * La API devuelve el árbol (raíces con `children` anidados); se aplana acá para que
  * las subcategorías no se pierdan en los consumidores, que trabajan con la lista.
  */
-export async function getCategories(): Promise<Category[]> {
-  const response = await get<{ categories: CategoryNode[] }>('/categories');
+export async function getCategories(options?: {
+  /** Incluir inactivas: la API solo lo respeta para admin/owner. */
+  includeInactive?: boolean;
+}): Promise<Category[]> {
+  const query = options?.includeInactive ? '?include_inactive=true' : '';
+  const response = await get<{ categories: CategoryNode[] }>(`/categories${query}`);
 
   if (response.success && response.data) {
     return flattenCategoryTree(response.data.categories ?? []);

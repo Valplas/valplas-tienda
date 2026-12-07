@@ -192,9 +192,9 @@ export interface Product {
   createdAt: string;
   updatedAt: string;
   deletedAt?: string; // Soft delete
-  // Relations
-  category?: Category;
-  brand?: Brand;
+  // Relations (la API solo manda id y nombre)
+  category?: Pick<Category, 'id' | 'name'> | null;
+  brand?: Pick<Brand, 'id' | 'name'> | null;
   tiers?: PriceTier[]; // populated on product detail page
   /** Admin: con attributeId (editable). Público: ProductAttributePublic. */
   attributes?: Array<ProductAttributeAdmin | ProductAttributePublic>;
