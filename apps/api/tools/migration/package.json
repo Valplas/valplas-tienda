@@ -11,6 +11,9 @@
     "migrate:clients": "bun run src/migrate-clients.ts",
     "migrate:orders": "bun run src/migrate-orders.ts",
     "migrate:order-items": "bun run src/migrate-order-items.ts",
+    "sync:orders": "bun run src/sync-orders.ts",
+    "sync:stock": "bun run src/sync-stock.ts",
+    "test": "bun test",
     "create-admin": "bun run src/create-admin.ts",
     "validate": "bun run src/validate.ts"
   },
