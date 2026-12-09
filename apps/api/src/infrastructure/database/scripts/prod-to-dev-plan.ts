@@ -32,30 +32,80 @@ export interface CopyPlan {
   copy: TableCopy[];
   /** Tablas de dev que se vacían antes de copiar. */
   truncate: string[];
+  /**
+   * Cómo se vacían: copia completa → un solo TRUNCATE. Copia parcial → DELETE, porque TRUNCATE
+   * falla si una tabla fuera del alcance las referencia (order_items → products).
+   */
+  strategy: 'truncate' | 'delete';
   /** Tablas que solo existen en dev: se vacían y quedan vacías. */
   targetOnly: string[];
   errors: string[];
 }
 
-/** Cada base conserva su propio historial de migraciones. */
-const KEEP_IN_TARGET = new Set(['schema_migrations']);
-/** Sesiones: no sirven fuera de su entorno. Se vacían en dev pero no se copian. */
-const NEVER_COPY = new Set(['schema_migrations', 'refresh_tokens']);
+/**
+ * Catálogo y precios: lo que se vende, sin clientes ni pedidos. Ninguna de estas tablas apunta a
+ * users/orders; desde afuera las referencian order_items (product_id, price_list_id) y banners.
+ */
+export const CATALOG_TABLES: ReadonlySet<string> = new Set([
+  'attribute_definitions',
+  'brands',
+  'categories',
+  'category_attributes',
+  'price_lists',
+  'product_attribute_values',
+  'product_images',
+  'product_price_tiers',
+  'products'
+]);
 
-export function buildCopyPlan(source: SchemaSnapshot, target: SchemaSnapshot): CopyPlan {
+/**
+ * Pedidos y lo que cuelga de ellos. Apuntan a users, user_addresses, products y price_lists, que
+ * quedan como están en dev: si falta alguno, el chequeo de FKs aborta la copia.
+ * order_number_counters no se reemplaza: el script deja en dev el mayor entre su contador y el
+ * de prod (dev suele ir adelante por los tests), así un pedido nuevo de dev nunca repite un
+ * número que ya usó prod.
+ */
+export const ORDER_TABLES: ReadonlySet<string> = new Set([
+  'order_items',
+  'order_status_history',
+  'orders',
+  'outbound_webhook_events',
+  'shipment_events',
+  'shipments'
+]);
+
+/**
+ * Cada base conserva su historial de migraciones y su versión de catálogo (catalog_state): la
+ * de prod puede ser menor, y si la versión baja los clientes que cachean por versión (bot) no
+ * se enteran del cambio. El script la incrementa después de copiar.
+ */
+const KEEP_IN_TARGET = new Set(['schema_migrations', 'catalog_state']);
+/** Sesiones: no sirven fuera de su entorno. Se vacían en dev pero no se copian. */
+const NEVER_COPY = new Set([...KEEP_IN_TARGET, 'refresh_tokens']);
+
+/** `only`: copiar solo esas tablas (p. ej. CATALOG_TABLES); el resto de dev queda intacto. */
+export function buildCopyPlan(
+  source: SchemaSnapshot,
+  target: SchemaSnapshot,
+  only?: ReadonlySet<string>
+): CopyPlan {
   const errors: string[] = [];
   const copy: TableCopy[] = [];
+  const inScope = (name: string) => !only || only.has(name);
 
   for (const name of [...source.keys()].sort()) {
-    if (NEVER_COPY.has(name)) continue;
+    if (NEVER_COPY.has(name) || !inScope(name)) continue;
     if (!target.has(name)) {
       errors.push(`La tabla ${name} existe en prod pero no en dev: correr las migraciones en dev.`);
     }
   }
+  for (const name of [...(only ?? [])].sort()) {
+    if (!source.has(name)) errors.push(`La tabla ${name} no existe en prod.`);
+  }
 
   for (const [name, targetTable] of [...target.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const sourceTable = source.get(name);
-    if (!sourceTable || NEVER_COPY.has(name)) continue;
+    if (!sourceTable || NEVER_COPY.has(name) || !inScope(name)) continue;
 
     const targetColumns = new Map(targetTable.columns.map((col) => [col.name, col]));
     const sourceColumns = new Set(sourceTable.columns.map((col) => col.name));
@@ -84,10 +134,12 @@ export function buildCopyPlan(source: SchemaSnapshot, target: SchemaSnapshot): C
     copy.push({ table: name, columns, defaulted, primaryKey: targetTable.primaryKey });
   }
 
-  const truncate = [...target.keys()].filter((name) => !KEEP_IN_TARGET.has(name)).sort();
+  const truncate = [...target.keys()]
+    .filter((name) => !KEEP_IN_TARGET.has(name) && inScope(name))
+    .sort();
   const targetOnly = truncate.filter((name) => !source.has(name));
 
-  return { copy, truncate, targetOnly, errors };
+  return { copy, truncate, strategy: only ? 'delete' : 'truncate', targetOnly, errors };
 }
 
 export interface DbIdentity {
