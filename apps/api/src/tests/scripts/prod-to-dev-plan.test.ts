@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildCopyPlan,
+  CATALOG_TABLES,
   dbIdentity,
+  ORDER_TABLES,
   type SchemaSnapshot,
   type TableMeta
 } from '../../infrastructure/database/scripts/prod-to-dev-plan.js';
@@ -102,6 +104,120 @@ describe('buildCopyPlan', () => {
     );
 
     expect(plan.errors).toEqual([expect.stringContaining('users.tenant_id')]);
+  });
+
+  it('keeps the dev catalog_state so its version never goes back', () => {
+    const tables = [table('products', ['id']), table('catalog_state', ['id', 'version'])];
+    const plan = buildCopyPlan(schema(...tables), schema(...tables));
+
+    expect(plan.truncate).toEqual(['products']);
+    expect(plan.copy.map((c) => c.table)).toEqual(['products']);
+  });
+
+  it('empties everything with a single TRUNCATE when copying the whole database', () => {
+    const tables = [table('orders', ['id'])];
+
+    expect(buildCopyPlan(schema(...tables), schema(...tables)).strategy).toBe('truncate');
+  });
+
+  describe('scoped to a set of tables', () => {
+    const only = new Set(['products', 'brands']);
+
+    it('copies and empties only the tables in scope', () => {
+      const tables = [
+        table('products', ['id']),
+        table('brands', ['id']),
+        table('orders', ['id']),
+        table('users', ['id'])
+      ];
+
+      const plan = buildCopyPlan(schema(...tables), schema(...tables), only);
+
+      expect(plan.errors).toEqual([]);
+      expect(plan.copy.map((c) => c.table)).toEqual(['brands', 'products']);
+      expect(plan.truncate).toEqual(['brands', 'products']);
+      expect(plan.targetOnly).toEqual([]);
+    });
+
+    it('deletes instead of truncating, because tables out of scope still reference them', () => {
+      const tables = [table('products', ['id']), table('brands', ['id'])];
+
+      expect(buildCopyPlan(schema(...tables), schema(...tables), only).strategy).toBe('delete');
+    });
+
+    it('ignores schema differences in tables out of scope', () => {
+      const plan = buildCopyPlan(
+        schema(
+          table('products', ['id']),
+          table('brands', ['id']),
+          table('users', ['id', 'tenant_id']),
+          table('coupons', ['id'])
+        ),
+        schema(table('products', ['id']), table('brands', ['id']), table('users', ['id'])),
+        only
+      );
+
+      expect(plan.errors).toEqual([]);
+    });
+
+    it('still fails on schema differences in tables in scope', () => {
+      const plan = buildCopyPlan(
+        schema(table('products', ['id', 'weight']), table('brands', ['id'])),
+        schema(table('products', ['id']), table('brands', ['id'])),
+        only
+      );
+
+      expect(plan.errors).toEqual([expect.stringContaining('products.weight')]);
+    });
+
+    it('fails when a table in scope is missing in prod or in dev', () => {
+      const missingInProd = buildCopyPlan(
+        schema(table('products', ['id'])),
+        schema(table('products', ['id']), table('brands', ['id'])),
+        only
+      );
+      const missingInDev = buildCopyPlan(
+        schema(table('products', ['id']), table('brands', ['id'])),
+        schema(table('products', ['id'])),
+        only
+      );
+
+      expect(missingInProd.errors).toEqual([expect.stringContaining('brands')]);
+      expect(missingInDev.errors).toEqual([expect.stringContaining('brands')]);
+    });
+  });
+});
+
+describe('ORDER_TABLES', () => {
+  it('covers orders and what hangs from them, but no users, catalog or counters', () => {
+    expect([...ORDER_TABLES].sort()).toEqual([
+      'order_items',
+      'order_status_history',
+      'orders',
+      'outbound_webhook_events',
+      'shipment_events',
+      'shipments'
+    ]);
+  });
+
+  it('shares no table with the catalog, so both scopes can be combined', () => {
+    expect([...ORDER_TABLES].filter((t) => CATALOG_TABLES.has(t))).toEqual([]);
+  });
+});
+
+describe('CATALOG_TABLES', () => {
+  it('covers the catalog and price lists but no customer or sales data', () => {
+    expect([...CATALOG_TABLES].sort()).toEqual([
+      'attribute_definitions',
+      'brands',
+      'categories',
+      'category_attributes',
+      'price_lists',
+      'product_attribute_values',
+      'product_images',
+      'product_price_tiers',
+      'products'
+    ]);
   });
 });
 

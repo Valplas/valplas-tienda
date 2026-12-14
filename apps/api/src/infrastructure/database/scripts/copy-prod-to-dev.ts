@@ -6,13 +6,25 @@
  *   bun run db:copy-prod-to-dev                                    # dry-run (default)
  *   bun run db:copy-prod-to-dev --rehearse                         # copia todo y hace ROLLBACK
  *   bun run db:copy-prod-to-dev --apply --confirm-target=<ref>     # escribe en dev
+ *   ...agregando --catalog y/o --orders a cualquiera de los tres: copia parcial (ver abajo)
  *
  * - Origen: PROD_DATABASE_URL, leído en una transacción REPEATABLE READ READ ONLY: foto
  *   consistente de prod y ninguna escritura posible.
  * - Destino: DATABASE_URL (dev). REEMPLAZA los datos: TRUNCATE de todas las tablas públicas salvo
- *   schema_migrations y copia tabla por tabla. Lo que exista solo en dev se pierde (pedidos y
- *   usuarios de prueba, config de envíos de dev). Las contraseñas pasan a ser las de prod.
- * - No copia refresh_tokens (sesiones) ni schema_migrations (cada base conserva su esquema).
+ *   schema_migrations y catalog_state, y copia tabla por tabla. Lo que exista solo en dev se
+ *   pierde (pedidos y usuarios de prueba, config de envíos de dev). Las contraseñas pasan a ser
+ *   las de prod.
+ * - --catalog: solo productos, imágenes, marcas, categorías, atributos, listas de precios y tiers
+ *   (CATALOG_TABLES). Usuarios, pedidos, envíos y settings de dev quedan intactos. Vacía con
+ *   DELETE (TRUNCATE falla porque order_items las referencia); si un pedido de dev apunta a un
+ *   producto o lista que prod no tiene, el chequeo de FKs aborta y hace ROLLBACK.
+ * - --orders: solo pedidos, ítems, historial de estados, envíos y outbox de webhooks
+ *   (ORDER_TABLES). Usuarios, direcciones y catálogo de dev quedan intactos; si un pedido de prod
+ *   apunta a un usuario, dirección o producto que dev no tiene, aborta y hace ROLLBACK. El
+ *   contador de order_number queda en el mayor entre dev y prod. Se combina con --catalog.
+ * - No copia refresh_tokens (sesiones), schema_migrations (cada base conserva su esquema) ni
+ *   catalog_state: dev conserva su versión de catálogo y la incrementa, así no retrocede y el
+ *   bot invalida su caché.
  * - Todo en una transacción con session_replication_role = replica: no disparan triggers
  *   (reserva de stock, outbox de webhooks del bot, updated_at). Antes del COMMIT verifica conteos
  *   y FKs; si algo no cierra hace ROLLBACK y dev queda como estaba.
@@ -29,7 +41,9 @@ import dotenv from 'dotenv';
 import pg from 'pg';
 import {
   buildCopyPlan,
+  CATALOG_TABLES,
   dbIdentity,
+  ORDER_TABLES,
   type CopyPlan,
   type SchemaSnapshot,
   type TableCopy
@@ -44,6 +58,12 @@ const CONFIRM_TARGET = process.argv
   .find((arg) => arg.startsWith('--confirm-target='))
   ?.slice('--confirm-target='.length);
 const INSECURE_TLS = process.argv.includes('--insecure-tls');
+/** Copia parcial: --catalog (CATALOG_TABLES) y/o --orders (ORDER_TABLES). Sin flags, todo. */
+const SCOPES = [
+  { flag: '--catalog', label: 'catálogo y listas de precios', tables: CATALOG_TABLES },
+  { flag: '--orders', label: 'pedidos', tables: ORDER_TABLES }
+].filter((scope) => process.argv.includes(scope.flag));
+const ONLY = SCOPES.length > 0 ? new Set(SCOPES.flatMap((s) => [...s.tables])) : undefined;
 const CHUNK_SIZE = 2000;
 
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -255,6 +275,15 @@ async function main(): Promise<void> {
   );
   console.log(`Origen  (prod, solo lectura): ${sourceId.ref} @ ${sourceId.host}`);
   console.log(`Destino (dev, se reemplaza):  ${targetId.ref} @ ${targetId.host}`);
+  const scopeLabel = SCOPES.map((s) => s.label).join(' + ');
+  console.log(
+    ONLY ? `Alcance: solo ${scopeLabel} (el resto de dev no se toca)` : 'Alcance: toda la base'
+  );
+
+  const applyCommand = [
+    `bun run db:copy-prod-to-dev --apply --confirm-target=${targetId.ref}`,
+    ...SCOPES.map((s) => s.flag)
+  ].join(' ');
 
   if (APPLY && CONFIRM_TARGET !== targetId.ref) {
     throw new Error(`Para escribir hay que confirmar el destino: --confirm-target=${targetId.ref}`);
@@ -273,7 +302,7 @@ async function main(): Promise<void> {
       loadSchema(source),
       loadSchema(target)
     ]);
-    const plan = buildCopyPlan(sourceSchema, targetSchema);
+    const plan = buildCopyPlan(sourceSchema, targetSchema, ONLY);
     if (plan.errors.length > 0) {
       throw new Error(
         `El esquema de dev no es compatible con prod:\n  ${plan.errors.join('\n  ')}`
@@ -289,7 +318,7 @@ async function main(): Promise<void> {
 
     if (!APPLY && !REHEARSE) {
       console.log('\nDry-run terminado. Para aplicar (borra los datos actuales de dev):');
-      console.log(`  bun run db:copy-prod-to-dev --apply --confirm-target=${targetId.ref}`);
+      console.log(`  ${applyCommand}`);
       return;
     }
 
@@ -300,7 +329,12 @@ async function main(): Promise<void> {
     await target.query("SET LOCAL statement_timeout = '5min'");
     // Sin triggers ni chequeo de FKs durante la carga (se verifican al final)
     await target.query('SET LOCAL session_replication_role = replica');
-    await target.query(`TRUNCATE ${plan.truncate.map(ident).join(', ')}`);
+    if (plan.strategy === 'truncate') {
+      await target.query(`TRUNCATE ${plan.truncate.map(ident).join(', ')}`);
+    } else {
+      // Con replica tampoco corren los ON DELETE CASCADE: el orden no importa
+      for (const table of plan.truncate) await target.query(`DELETE FROM ${ident(table)}`);
+    }
 
     console.log('');
     for (const tableCopy of plan.copy) {
@@ -317,20 +351,48 @@ async function main(): Promise<void> {
       throw new Error(`Quedaron FKs rotas:\n  ${dangling.join('\n  ')}`);
     }
 
+    // El contador anual de order_number no se reemplaza: queda el mayor entre dev y prod, así dev
+    // nunca reemite un número que ya usó un pedido copiado de prod
+    if (ONLY?.has('orders') && sourceSchema.has('order_number_counters')) {
+      const { rows } = await source.query<{ year: number; last_value: number }>(
+        'SELECT year, last_value FROM order_number_counters'
+      );
+      for (const row of rows) {
+        await target.query(
+          `INSERT INTO order_number_counters (year, last_value) VALUES ($1, $2)
+           ON CONFLICT (year) DO UPDATE
+           SET last_value = GREATEST(order_number_counters.last_value, EXCLUDED.last_value)`,
+          [row.year, row.last_value]
+        );
+      }
+      console.log(`  ✓ order_number_counters: mayor entre dev y prod (${rows.length} años)`);
+    }
+
+    // Con replica no corrió el trigger que sube la versión: subirla a mano para que el bot
+    // invalide su caché del catálogo
+    const touchesCatalog = !ONLY || [...CATALOG_TABLES].some((table) => ONLY.has(table));
+    if (touchesCatalog && targetSchema.has('catalog_state')) {
+      const { rows } = await target.query<{ version: string }>(
+        `UPDATE catalog_state SET version = version + 1, updated_at = clock_timestamp()
+         WHERE id = 1 RETURNING version`
+      );
+      if (rows[0]) console.log(`  ✓ catalog_state: versión ${rows[0].version}`);
+    }
+
     if (REHEARSE) {
       await target.query('ROLLBACK');
       targetInTransaction = false;
       console.log('\n✅ Ensayo OK (conteos y FKs verificados). ROLLBACK: dev no cambió.');
-      console.log(
-        `Para aplicar: bun run db:copy-prod-to-dev --apply --confirm-target=${targetId.ref}`
-      );
+      console.log(`Para aplicar: ${applyCommand}`);
       return;
     }
 
     await target.query('COMMIT');
     targetInTransaction = false;
     console.log(
-      '\n✅ Dev quedó con los datos de prod. Los logins de dev ahora usan las contraseñas de prod.'
+      ONLY
+        ? `\n✅ Dev quedó con ${scopeLabel} de prod.`
+        : '\n✅ Dev quedó con los datos de prod. Los logins de dev ahora usan las contraseñas de prod.'
     );
   } finally {
     if (targetInTransaction) {
