@@ -289,4 +289,29 @@ describe('PUT /api/products/:id/price-tiers', () => {
     const tiers = await getTiers(p.id);
     expect(tiers[0]).toMatchObject({ priceListId: b.id, botPriceListId: d.id });
   });
+
+  it('dos PUT concurrentes sin botPriceListId conservan las listas del bot', async () => {
+    const a = await createTestPriceList({ margin: 30 });
+    const b = await createTestPriceList({ margin: 40 });
+    const d = await createTestPriceList({ margin: 25 });
+    const e = await createTestPriceList({ margin: 20 });
+    const p = await createTestProduct({
+      tiers: [
+        { minQuantity: 1, priceListId: a.id, botPriceListId: d.id },
+        { minQuantity: 10, priceListId: b.id, botPriceListId: e.id }
+      ]
+    });
+    const input = [
+      { priceListId: a.id, minQuantity: 1 },
+      { priceListId: b.id, minQuantity: 10 }
+    ];
+    await Promise.all([
+      tierService.replaceProductTiers(p.id, input),
+      tierService.replaceProductTiers(p.id, input)
+    ]);
+    expect(await dbBotLists(p.id)).toEqual([
+      [1, d.id],
+      [10, e.id]
+    ]);
+  });
 });

@@ -20,10 +20,21 @@ export async function replaceProductTiers(
   productId: string,
   tiers: ProductPriceTierInput[]
 ): Promise<ProductPriceTier[]> {
-  await assertProductExists(productId);
   validateTiersInput(tiers);
 
   await transaction(async (client) => {
+    // Serializa PUTs concurrentes del mismo producto: el bloqueo de las filas de tiers no alcanza
+    // (en READ COMMITTED el segundo lee vacío tras el DELETE+INSERT del primero)
+    const locked = await client.query<{ id: string }>(
+      `SELECT id FROM products
+       WHERE id = $1 AND is_active = true AND deleted_at IS NULL
+       FOR NO KEY UPDATE`,
+      [productId]
+    );
+    if (!locked.rows[0]) {
+      throw new AppError('PRODUCT_NOT_FOUND', 'Producto no encontrado', 404);
+    }
+
     const current = new Map(
       (await repository.findTierListsForUpdate(client, productId)).map((t) => [t.minQuantity, t])
     );
