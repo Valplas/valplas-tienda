@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,12 @@ import {
   SelectValue
 } from '@/components/ui/select';
 import { botBulkPreview, botBulkConfirm } from '@/services';
-import type { BotBulkPreviewResult, BotListMapping, BotSkippedProduct } from '@/services';
+import type {
+  BotBulkPreviewResult,
+  BotListMapping,
+  BotSkippedProduct,
+  BulkPreviewFilter
+} from '@/services';
 import type { Category, Brand, PriceList } from '@/types';
 import {
   ProductFilterPicker,
@@ -25,6 +30,12 @@ import type { ProductFilterValue } from './product-filter-picker';
 
 /** Centinela para "Sin cambios": Radix Select no admite value=''. */
 const NO_CHANGE = '__no_change__';
+
+interface PreviewSnapshot {
+  result: BotBulkPreviewResult;
+  mappings: BotListMapping[];
+  filter: BulkPreviewFilter;
+}
 
 interface BotBulkAssignmentProps {
   categories: Category[];
@@ -40,8 +51,8 @@ function SkippedList({ title, items }: { title: string; items: BotSkippedProduct
       <ul className="space-y-1 text-sm text-muted-foreground pl-4 list-disc">
         {items.map((p) => (
           <li key={p.productId}>
-            <span className="font-medium text-foreground">{p.productName}</span> (ya tiene la lista
-            &ldquo;{p.botPriceListName}&rdquo; en otra presentación)
+            <span className="font-medium text-foreground">{p.productName}</span> (quedaría con la
+            lista &ldquo;{p.botPriceListName}&rdquo; en dos presentaciones)
           </li>
         ))}
       </ul>
@@ -56,7 +67,10 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
   // webPriceListId -> botPriceListId (ausente = "Sin cambios")
   const [targets, setTargets] = useState<Record<string, string>>({});
 
-  const [preview, setPreview] = useState<BotBulkPreviewResult | null>(null);
+  // La vista previa guarda la config con la que se pidió: el confirm envía exactamente eso.
+  const [preview, setPreview] = useState<PreviewSnapshot | null>(null);
+  // Se incrementa con cada cambio de config o nuevo pedido, para descartar respuestas viejas.
+  const previewRequestId = useRef(0);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isSkipping, setIsSkipping] = useState(false);
   const [isOverwriting, setIsOverwriting] = useState(false);
@@ -71,11 +85,13 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
 
   // Cualquier cambio de configuración invalida la vista previa.
   const changeFilter = (value: ProductFilterValue) => {
+    previewRequestId.current++;
     setFilter(value);
     setPreview(null);
   };
 
   const changeTarget = (webId: string, value: string) => {
+    previewRequestId.current++;
     setTargets((prev) => {
       const next = { ...prev };
       if (value === NO_CHANGE) delete next[webId];
@@ -86,6 +102,7 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
   };
 
   const copyWebLists = () => {
+    previewRequestId.current++;
     setTargets(Object.fromEntries(priceLists.map((pl) => [pl.id, pl.id])));
     setPreview(null);
   };
@@ -97,9 +114,15 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
       return;
     }
 
+    const requestId = ++previewRequestId.current;
+    const requestMappings = mappings;
+    const requestFilter = buildProductFilter(filter);
     setIsPreviewing(true);
     try {
-      setPreview(await botBulkPreview(mappings, buildProductFilter(filter)));
+      const result = await botBulkPreview(requestMappings, requestFilter);
+      if (requestId === previewRequestId.current) {
+        setPreview({ result, mappings: requestMappings, filter: requestFilter });
+      }
     } catch (error) {
       toast.error('Error al obtener preview', {
         description: error instanceof Error ? error.message : 'Intenta nuevamente'
@@ -110,12 +133,13 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
   };
 
   const handleConfirm = async (
+    snapshot: PreviewSnapshot,
     conflictResolution: 'skip' | 'overwrite',
     setLoading: (value: boolean) => void
   ) => {
     setLoading(true);
     try {
-      const result = await botBulkConfirm(mappings, buildProductFilter(filter), conflictResolution);
+      const result = await botBulkConfirm(snapshot.mappings, snapshot.filter, conflictResolution);
       toast.success(
         `Asignadas ${result.assigned} · omitidas ${result.omitted} · productos salteados ${result.skippedProducts.length}`
       );
@@ -131,7 +155,9 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
   };
 
   const isBusy = isPreviewing || isSkipping || isOverwriting;
-  const overwriteSkippedIds = new Set(preview?.skippedProducts.overwrite.map((p) => p.productId));
+  const overwriteSkippedIds = new Set(
+    preview?.result.skippedProducts.overwrite.map((p) => p.productId)
+  );
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -203,14 +229,15 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
         <div className="space-y-4">
           <div className="rounded-lg border p-4 space-y-4">
             <p className="text-sm font-medium">
-              Con &ldquo;Omitir conflictos&rdquo; se asignan {preview.toAssign.skip} presentaciones
-              · con &ldquo;Sobrescribir&rdquo; se asignan {preview.toAssign.overwrite}
+              Con &ldquo;Omitir conflictos&rdquo; se asignan {preview.result.toAssign.skip}{' '}
+              presentaciones · con &ldquo;Sobrescribir&rdquo; se asignan{' '}
+              {preview.result.toAssign.overwrite}
             </p>
 
-            {preview.conflicts.length > 0 && (
+            {preview.result.conflicts.length > 0 && (
               <div className="space-y-2">
                 <p className="text-sm font-medium text-amber-600">
-                  {preview.conflicts.length} presentación(es) ya tienen otra lista del bot:
+                  {preview.result.conflicts.length} presentación(es) ya tienen otra lista del bot:
                 </p>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -222,7 +249,7 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {preview.conflicts.map((c, i) => (
+                      {preview.result.conflicts.map((c, i) => (
                         <tr key={`${c.productId}-${c.minQuantity}-${i}`}>
                           <td className="py-2 pr-4">
                             <span className="font-medium">{c.productName}</span>
@@ -247,11 +274,11 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
 
             <SkippedList
               title="Productos que se saltean con “Omitir conflictos”:"
-              items={preview.skippedProducts.skip}
+              items={preview.result.skippedProducts.skip}
             />
             <SkippedList
               title="Productos que se saltean con “Sobrescribir”:"
-              items={preview.skippedProducts.overwrite}
+              items={preview.result.skippedProducts.overwrite}
             />
           </div>
 
@@ -260,14 +287,14 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
               variant="outline"
               loading={isSkipping}
               disabled={isBusy}
-              onClick={() => handleConfirm('skip', setIsSkipping)}
+              onClick={() => handleConfirm(preview, 'skip', setIsSkipping)}
             >
               Omitir conflictos
             </LoadingButton>
             <LoadingButton
               loading={isOverwriting}
               disabled={isBusy}
-              onClick={() => handleConfirm('overwrite', setIsOverwriting)}
+              onClick={() => handleConfirm(preview, 'overwrite', setIsOverwriting)}
             >
               Sobrescribir
             </LoadingButton>
