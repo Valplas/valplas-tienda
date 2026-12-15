@@ -67,10 +67,14 @@ updatedAt }`. "Activa" = `is_active` y sin borrar; `unitPrice` / `botUnitPrice` 
 - `botPriceListId` del PUT: UUID = asigna esa lista del bot, `null` = el bot no vende la presentación,
   **ausente = conserva** la que tenía esa `minQuantity`. Una lista que cambia (web o bot) debe estar activa
   (`400 PRICE_LIST_NOT_FOUND`); una inactiva se acepta solo si esa presentación ya la tenía en esa columna.
-  No puede repetirse la lista del bot entre presentaciones, tampoco contra una conservada
-  (`400 DUPLICATE_BOT_PRICE_LIST`, "No puede haber dos presentaciones con la misma lista del bot"). La misma lista
-  puede ser web de una presentación y del bot de otra. La asignación masiva web ignora `botPriceListId` y
-  conserva las listas del bot.
+  La lista del bot no puede repetirse entre presentaciones:
+  - repetida dentro del body: `400 VALIDATION_ERROR` (refine de Zod, "No puede haber dos presentaciones con
+    la misma lista del bot");
+  - choque contra una lista del bot conservada (ausente en el body): `400 DUPLICATE_BOT_PRICE_LIST`.
+
+  La misma lista puede ser web de una presentación y del bot de otra. La asignación masiva web ignora
+  `botPriceListId` y conserva las listas del bot.
+
 - `label` (opcional, ≤ 40 caracteres, `""` se guarda como `null`): nombre de la presentación, por ejemplo
   `"Bulto de 10 paquetes"`. Si falta, se usa un nombre por defecto (`Bulto`, `Bulto x12`, o la unidad de venta
   para la presentación base).

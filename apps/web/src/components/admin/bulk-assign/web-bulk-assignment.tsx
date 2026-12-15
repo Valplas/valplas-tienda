@@ -93,7 +93,7 @@ export function WebBulkAssignment({ categories, brands, priceLists }: WebBulkAss
       setStep('preview');
     } catch (error) {
       toast.error('Error al obtener preview', {
-        description: error instanceof Error ? error.message : 'Intenta nuevamente'
+        description: error instanceof Error ? error.message : 'Intentá nuevamente'
       });
     } finally {
       setIsPreviewing(false);
@@ -121,7 +121,7 @@ export function WebBulkAssignment({ categories, brands, priceLists }: WebBulkAss
       router.push('/admin/productos');
     } catch (error) {
       toast.error('Error al confirmar asignación', {
-        description: error instanceof Error ? error.message : 'Intenta nuevamente'
+        description: error instanceof Error ? error.message : 'Intentá nuevamente'
       });
     } finally {
       setIsConfirming(false);

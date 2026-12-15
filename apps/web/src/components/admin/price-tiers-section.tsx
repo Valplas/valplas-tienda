@@ -205,10 +205,9 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
               const isUnit = row.minQuantity === 1;
               const price = priceFor(row.priceListId);
               const botPrice = priceFor(row.botPriceListId);
-              const webInactive =
-                row.priceListId !== '' && !priceLists.some((p) => p.id === row.priceListId);
-              const botInactive =
-                row.botPriceListId !== null && !priceLists.some((p) => p.id === row.botPriceListId);
+              // Fila cargada del servidor: manda su flag; si el admin eligió otra lista, está activa.
+              const webInactive = row.priceListId !== '' && row.priceListActive === false;
+              const botInactive = row.botPriceListId !== null && row.botPriceListActive === false;
 
               return (
                 <tr key={index}>
@@ -242,7 +241,13 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
                   <td className="py-2 pr-4">
                     <Select
                       value={row.priceListId}
-                      onValueChange={(v) => updateRow(index, { priceListId: v })}
+                      onValueChange={(v) =>
+                        updateRow(index, {
+                          priceListId: v,
+                          priceListName: undefined,
+                          priceListActive: undefined
+                        })
+                      }
                     >
                       <SelectTrigger className="w-48">
                         <SelectValue placeholder="Seleccionar lista..." />

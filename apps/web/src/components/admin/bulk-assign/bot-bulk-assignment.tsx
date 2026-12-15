@@ -125,7 +125,7 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
       }
     } catch (error) {
       toast.error('Error al obtener preview', {
-        description: error instanceof Error ? error.message : 'Intenta nuevamente'
+        description: error instanceof Error ? error.message : 'Intentá nuevamente'
       });
     } finally {
       setIsPreviewing(false);
@@ -140,14 +140,24 @@ export function BotBulkAssignment({ categories, brands, priceLists }: BotBulkAss
     setLoading(true);
     try {
       const result = await botBulkConfirm(snapshot.mappings, snapshot.filter, conflictResolution);
+      const skipped = result.skippedProducts;
+      const skippedNames = skipped.slice(0, 5).map((product) => product.productName);
       toast.success(
-        `Asignadas ${result.assigned} · omitidas ${result.omitted} · productos salteados ${result.skippedProducts.length}`
+        `Asignadas ${result.assigned} · omitidas ${result.omitted} · productos salteados ${skipped.length}`,
+        skipped.length > 0
+          ? {
+              description:
+                skipped.length > skippedNames.length
+                  ? `${skippedNames.join(', ')} y ${skipped.length - skippedNames.length} más`
+                  : skippedNames.join(', ')
+            }
+          : undefined
       );
       setPreview(null);
       router.push('/admin/productos');
     } catch (error) {
       toast.error('Error al confirmar asignación', {
-        description: error instanceof Error ? error.message : 'Intenta nuevamente'
+        description: error instanceof Error ? error.message : 'Intentá nuevamente'
       });
     } finally {
       setLoading(false);

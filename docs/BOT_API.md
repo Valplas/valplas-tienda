@@ -272,14 +272,14 @@ mismo ítem** (un ítem con `units` junto con `price_list_id` o `quantity` respo
 
 #### `GET /catalog/products`
 
-| Query                  | Tipo                                                                          | Descripción                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `search`               | string                                                                        | Texto del cliente tal cual (máx. 100). Ver [Búsqueda](#búsqueda-qué-hace-el-backend)     |
-| `category_id`          | uuid                                                                          | Filtra por categoría                                                                     |
-| `brand_id`             | uuid                                                                          | Filtra por marca                                                                         |
-| `sort`                 | `featured` · `price_asc` · `price_desc` · `name_asc` · `name_desc` · `newest` | Orden. Default `featured`                                                                |
-| `include_out_of_stock` | `true` · `false`                                                              | Si es `true` incluye productos agotados (`inStock: false`). Default `false` (como antes) |
-| `page`, `limit`        | int                                                                           | Paginación (`limit` ≤ 50)                                                                |
+| Query                  | Tipo                                                                          | Descripción                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `search`               | string                                                                        | Texto del cliente tal cual (máx. 100). Ver [Búsqueda](#búsqueda-qué-hace-el-backend)                                      |
+| `category_id`          | uuid                                                                          | Filtra por categoría                                                                                                      |
+| `brand_id`             | uuid                                                                          | Filtra por marca                                                                                                          |
+| `sort`                 | `featured` · `price_asc` · `price_desc` · `name_asc` · `name_desc` · `newest` | Orden. Default `featured`. `price_*` ordena por el precio del bot; sin presentación del bot va al final en ambos sentidos |
+| `include_out_of_stock` | `true` · `false`                                                              | Si es `true` incluye productos agotados (`inStock: false`). Default `false` (como antes)                                  |
+| `page`, `limit`        | int                                                                           | Paginación (`limit` ≤ 50)                                                                                                 |
 
 Cada producto trae `inStock` (`availableStock > 0`). `purchasable` es `true` solo si el producto tiene
 presentaciones **y** `availableStock > 0`: un producto agotado nunca es `purchasable`.
@@ -691,11 +691,11 @@ funcionando sin cambios.
 ```
 
 - **`items`** son las líneas planas que se cobran (una por presentación). **`requested`** tiene una
-  entrada por cada ítem que mandaste, en el mismo orden: `{ productId, units, subtotal, breakdown }`, donde
-  `breakdown` son las líneas (mismo formato que `items`) en las que se resolvió ese ítem. `units`: en un
-  ítem por `units` es la cantidad de unidades que pidió ese ítem; en un ítem histórico (por presentación)
-  es la suma de `units` de sus líneas. Un ítem `units` fusionado con uno anterior del mismo producto
-  conserva su propio `units`, con `breakdown: []`, `subtotal: 0` y `mergedInto`.
+  entrada por cada ítem que mandaste, en el mismo orden: `{ productId, units, subtotal, breakdown }`,
+  donde `breakdown` son las líneas (mismo formato que `items`) en las que se resolvió ese ítem. `units`:
+  en un ítem por `units` es la cantidad de unidades que pidió ese ítem; en un ítem histórico (por
+  presentación) es la suma de `units` de sus líneas. Un ítem `units` fusionado con uno anterior del mismo
+  producto conserva su propio `units`, con `breakdown: []`, `subtotal: 0` y `mergedInto`.
 - `label` y `description` de cada línea salen de la presentación (pueden ser `null` si no hay datos).
 - **`orderable: false`** = hay `problems` (o ninguna línea se pudo cotizar). Mostrale al cliente qué pasa
   y ajustá el carrito antes de crear la orden. Cada problema tiene `code` y datos del ítem:
