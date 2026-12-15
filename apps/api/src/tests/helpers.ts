@@ -295,48 +295,34 @@ export interface TestTier {
 }
 
 /**
- * Presentación (tier) de test sobre un producto real con stock y una lista activa. La dev DB
- * puede no tener tiers: los tests que los necesitan crean el suyo y lo borran con deleteTestTiers.
+ * Presentación (tier) de test sobre un producto de test propio (`createTestProduct`, con stock
+ * >= minAvailable) en la primera lista activa no-test; el bot vende esa misma lista. No toca
+ * productos reales. El cleanup de setup.ts borra el producto (y el tier por CASCADE).
  */
 export async function createTestTier(minAvailable = 50, bundleSize = 1): Promise<TestTier> {
-  const result = await query<TestTier>(
-    `WITH list AS (
-       SELECT id, margin FROM price_lists
-       WHERE is_active = true AND deleted_at IS NULL AND name NOT LIKE 'vitest-%'
-       ORDER BY created_at
-       LIMIT 1
-     ),
-     product AS (
-       SELECT p.id, p.cost_price FROM products p
-       WHERE p.is_active = true AND p.deleted_at IS NULL
-         AND (p.stock - p.reserved_stock) >= $1
-         AND NOT EXISTS (
-           SELECT 1 FROM product_price_tiers t
-           WHERE t.product_id = p.id AND t.min_quantity = $2
-         )
-         AND NOT EXISTS (
-           SELECT 1 FROM product_price_tiers t
-           WHERE t.product_id = p.id AND t.bot_price_list_id = (SELECT id FROM list)
-         )
-       ORDER BY p.created_at
-       LIMIT 1
-     ),
-     tier AS (
-       INSERT INTO product_price_tiers (product_id, price_list_id, bot_price_list_id, min_quantity, is_active)
-       SELECT product.id, list.id, list.id, $2, true FROM product, list
-       RETURNING id, product_id, price_list_id, min_quantity
-     )
-     SELECT tier.id AS "tierId", tier.product_id AS "productId",
-            tier.price_list_id AS "priceListId", tier.min_quantity AS "bundleSize",
-            (TRUNC(product.cost_price * (1 + list.margin / 100) * 100) / 100)::float AS "unitPrice"
-     FROM tier, product, list`,
-    [minAvailable, bundleSize]
+  const list = await query<{ id: string; margin: string }>(
+    `SELECT id, margin FROM price_lists
+     WHERE is_active = true AND deleted_at IS NULL AND name NOT LIKE 'vitest-%'
+     ORDER BY created_at
+     LIMIT 1`
   );
-
-  if (!result.rows[0]) {
-    throw new Error('No hay producto con stock o lista de precios activa para crear un tier');
+  if (!list.rows[0]) {
+    throw new Error('No hay lista de precios activa para crear un tier');
   }
-  return result.rows[0];
+  const costPrice = 1000;
+  const product = await createTestProduct({
+    stock: minAvailable,
+    costPrice,
+    tiers: [{ minQuantity: bundleSize, priceListId: list.rows[0].id }]
+  });
+  const unitPrice = Math.trunc(costPrice * (1 + Number(list.rows[0].margin) / 100) * 100) / 100;
+  return {
+    tierId: product.tierIds[0],
+    productId: product.id,
+    priceListId: list.rows[0].id,
+    bundleSize,
+    unitPrice
+  };
 }
 
 export async function deleteTestTiers(tierIds: string[]): Promise<void> {
