@@ -351,8 +351,8 @@ describe('bot units: validación HTTP', () => {
   });
 });
 
-describe('bot units: listas repetidas entre presentaciones', () => {
-  /** createTestProduct usa listas distintas: el segundo tier de la lista A se inserta a mano. */
+describe('bot units: presentaciones sin lista del bot', () => {
+  /** El tier extra comparte la lista web y no tiene lista del bot: el bot no lo ve. */
   async function addTierOnSameList(productId: string, priceListId: string, minQuantity: number) {
     await query(
       `INSERT INTO product_price_tiers (product_id, price_list_id, min_quantity, is_active)
@@ -361,10 +361,10 @@ describe('bot units: listas repetidas entre presentaciones', () => {
     );
   }
 
-  it('excluye del plan las presentaciones con lista repetida y nunca usa esa lista', async () => {
+  it('excluye del plan las presentaciones sin lista del bot', async () => {
     const product = await createTestProduct({
       stock: 100,
-      tiers: [{ minQuantity: 1 }, { minQuantity: 5 }]
+      tiers: [{ minQuantity: 1, botPriceListId: null }, { minQuantity: 5 }]
     });
     const [listA, listB] = product.priceListIds;
     await addTierOnSameList(product.id, listA, 10);
@@ -382,8 +382,11 @@ describe('bot units: listas repetidas entre presentaciones', () => {
     });
   });
 
-  it('si todas las presentaciones son ambiguas → PRICE_TIER_NOT_FOUND', async () => {
-    const product = await createTestProduct({ stock: 100, tiers: [{ minQuantity: 1 }] });
+  it('si ninguna presentación tiene lista del bot → PRICE_TIER_NOT_FOUND', async () => {
+    const product = await createTestProduct({
+      stock: 100,
+      tiers: [{ minQuantity: 1, botPriceListId: null }]
+    });
     await addTierOnSameList(product.id, product.priceListIds[0], 10);
     const result = await botDomain.quote({ items: [{ product_id: product.id, units: 12 }] });
     expect(result.problems[0]).toMatchObject({

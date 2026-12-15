@@ -1,4 +1,5 @@
 import { query } from '../../infrastructure/database/client.js';
+import { PRICE_LIST_COLUMN, type PriceChannel } from '../price-lists/price-channel.js';
 
 export interface TierInfo {
   minQuantity: number;
@@ -21,12 +22,16 @@ export interface CartProduct {
 
 /**
  * Obtener info de tiers para múltiples ítems del carrito en un solo query.
- * Retorna un Map<"productId:priceListId", TierInfo>
+ * Retorna un Map<"productId:priceListId", TierInfo>. `channel` elige la columna de lista
+ * (web: price_list_id, bot: bot_price_list_id) desde un mapa fijo; la clave usa esa lista.
  */
 export async function getTiersForCartItems(
-  items: Array<{ productId: string; priceListId: string }>
+  items: Array<{ productId: string; priceListId: string }>,
+  channel: PriceChannel = 'web'
 ): Promise<Map<string, TierInfo>> {
   if (items.length === 0) return new Map();
+
+  const listColumn = PRICE_LIST_COLUMN[channel];
 
   const productIds = items.map((i) => i.productId);
   const priceListIds = items.map((i) => i.priceListId);
@@ -38,16 +43,16 @@ export async function getTiersForCartItems(
     unit_price: number;
     label: string | null;
   }>(
-    `SELECT ppt.product_id, ppt.price_list_id, ppt.min_quantity, ppt.label,
+    `SELECT ppt.product_id, ppt.${listColumn} AS price_list_id, ppt.min_quantity, ppt.label,
       TRUNC(
         p.cost_price
         * (1 + pl.margin / 100) * 100
       ) / 100 AS unit_price
      FROM product_price_tiers ppt
      JOIN products p ON ppt.product_id = p.id AND p.deleted_at IS NULL
-     JOIN price_lists pl ON ppt.price_list_id = pl.id AND pl.is_active = true AND pl.deleted_at IS NULL
+     JOIN price_lists pl ON ppt.${listColumn} = pl.id AND pl.is_active = true AND pl.deleted_at IS NULL
      WHERE ppt.is_active = true
-       AND (ppt.product_id, ppt.price_list_id) IN (
+       AND (ppt.product_id, ppt.${listColumn}) IN (
          SELECT * FROM unnest($1::uuid[], $2::uuid[])
        )`,
     [productIds, priceListIds]

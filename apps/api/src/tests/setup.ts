@@ -40,6 +40,8 @@ afterEach(async () => {
   // Productos de test (createTestProduct) antes que categorías; los tiers caen por CASCADE.
   // order_items.product_id es RESTRICT, pero sus filas de test ya se borraron arriba.
   await query("DELETE FROM products WHERE sku LIKE 'VITEST-%'");
+  // Listas de precios de test (createTestPriceList): los tiers que las usan ya cayeron con los productos
+  await query("DELETE FROM price_lists WHERE name LIKE 'vitest-%'");
   // Definiciones de atributos de test: después de productos (valores RESTRICT), antes de categorías
   await query("DELETE FROM attribute_definitions WHERE key LIKE 'vitest\\_%'");
   await query("DELETE FROM categories WHERE slug LIKE 'vitest-%'");

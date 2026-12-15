@@ -8,6 +8,7 @@ import { AppError } from '../../shared/middleware/error.middleware.js';
 import { findProductsByIds } from '../products/product.repository.js';
 import { getTiersForCartItems } from '../cart/cart.repository.js';
 import { describeLineTier, presentationSnapshot } from '../catalog/presentation.js';
+import type { PriceChannel } from '../price-lists/price-channel.js';
 import type { CreateOrderItemInput } from './order.types.js';
 
 /**
@@ -89,6 +90,8 @@ export interface OrderPricingOptions {
    * web). Los canales externos (bot) lo activan.
    */
   requireTier?: boolean;
+  /** Canal de precio: de qué columna de lista salen los tiers. Default 'web'. */
+  priceChannel?: PriceChannel;
 }
 
 /**
@@ -106,7 +109,8 @@ export async function priceOrderItems(
     getTiersForCartItems(
       items
         .filter((i) => i.price_list_id)
-        .map((i) => ({ productId: i.product_id, priceListId: i.price_list_id as string }))
+        .map((i) => ({ productId: i.product_id, priceListId: i.price_list_id as string })),
+      options.priceChannel ?? 'web'
     )
   ]);
   const productMap = new Map(products.map((p) => [p.id, p]));

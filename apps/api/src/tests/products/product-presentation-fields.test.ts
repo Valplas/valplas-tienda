@@ -9,6 +9,7 @@ import {
 import { replaceProductTiersSchema } from '../../modules/products/price-tiers/price-tier.validator.js';
 import * as productService from '../../modules/products/product.service.js';
 import * as tierRepository from '../../modules/products/price-tiers/price-tier.repository.js';
+import * as tierService from '../../modules/products/price-tiers/price-tier.service.js';
 
 describe('validators de unidad y presentación', () => {
   it('acepta los 3 campos de unidad completos', () => {
@@ -103,7 +104,7 @@ describe('persistencia de unidad y presentación', () => {
   it('replaceProductTiers guarda label y findTiersByProductId lo devuelve; sin label es null', async () => {
     const p = await createTestProduct({ tiers: [{ minQuantity: 1 }, { minQuantity: 10 }] });
     const [a, b] = p.priceListIds;
-    const tiers = await tierRepository.replaceProductTiers(p.id, [
+    const tiers = await tierService.replaceProductTiers(p.id, [
       { priceListId: a, minQuantity: 1 },
       { priceListId: b, minQuantity: 10, label: 'Bulto' }
     ]);

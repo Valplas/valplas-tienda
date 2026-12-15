@@ -17,13 +17,22 @@ import { getProductTiers, replaceProductTiers } from '@/services';
 import { formatPrice } from '@/lib/formatters';
 import { ApiError } from '@/lib/api';
 import { presentationLabel } from '@/lib/pricing';
-import type { PriceList, PriceTier } from '@/types';
+import type { PriceList } from '@/types';
+import type { AdminPriceTier } from '@/lib/services/price-tiers.service';
 
 interface TierRow {
   priceListId: string;
   minQuantity: number;
   label: string;
+  /** Datos de las listas que vienen del GET (para mostrar listas inactivas). */
+  priceListName?: string;
+  priceListActive?: boolean;
+  botPriceListId: string | null;
+  botPriceListName?: string;
+  botPriceListActive?: boolean;
 }
+
+const NO_BOT_LIST = '__none__';
 
 /** Mensaje del toast: si el API manda detalles de validación, se muestran (el mensaje base es genérico). */
 function tierErrorDescription(error: unknown): string {
@@ -43,7 +52,9 @@ interface PriceTiersSectionProps {
 
 export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionProps) {
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
-  const [rows, setRows] = useState<TierRow[]>([{ priceListId: '', minQuantity: 1, label: '' }]);
+  const [rows, setRows] = useState<TierRow[]>([
+    { priceListId: '', minQuantity: 1, label: '', botPriceListId: null }
+  ]);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -52,7 +63,7 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
     try {
       const [plRes, tiersData] = await Promise.all([
         getPriceLists({ isActive: true, limit: 100 }),
-        productId ? getProductTiers(productId) : Promise.resolve([] as PriceTier[])
+        productId ? getProductTiers(productId) : Promise.resolve([] as AdminPriceTier[])
       ]);
 
       if (plRes.success && plRes.data) {
@@ -64,7 +75,12 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
           tiersData.map((t) => ({
             priceListId: t.priceListId ?? '',
             minQuantity: t.minQuantity,
-            label: t.label ?? ''
+            label: t.label ?? '',
+            priceListName: t.priceListName,
+            priceListActive: t.priceListActive,
+            botPriceListId: t.botPriceListId,
+            botPriceListName: t.botPriceListName ?? undefined,
+            botPriceListActive: t.botPriceListActive ?? undefined
           }))
         );
       }
@@ -81,14 +97,18 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
 
   const effectiveCost = costPrice && costPrice > 0 ? costPrice : 0;
 
-  const unitPrice = (row: TierRow): number | null => {
-    const pl = priceLists.find((p) => p.id === row.priceListId);
+  // Solo listas activas calculan precio; una inactiva (o sin costo) no tiene precio.
+  const priceFor = (listId: string | null): number | null => {
+    const pl = priceLists.find((p) => p.id === listId);
     if (!pl || effectiveCost <= 0) return null;
     return Math.trunc(effectiveCost * (1 + pl.margin / 100) * 100) / 100;
   };
 
   const addRow = () => {
-    setRows((prev) => [...prev, { priceListId: '', minQuantity: 2, label: '' }]);
+    setRows((prev) => [
+      ...prev,
+      { priceListId: '', minQuantity: 2, label: '', botPriceListId: null }
+    ]);
   };
 
   const removeRow = (index: number) => {
@@ -126,6 +146,12 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
       return;
     }
 
+    const botIds = rows.map((r) => r.botPriceListId).filter((id): id is string => !!id);
+    if (new Set(botIds).size !== botIds.length) {
+      toast.error('No puede haber dos presentaciones con la misma lista del bot');
+      return;
+    }
+
     setIsSaving(true);
     try {
       await replaceProductTiers(
@@ -133,7 +159,8 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
         rows.map((r) => ({
           priceListId: r.priceListId,
           minQuantity: r.minQuantity,
-          label: r.label.trim() || null
+          label: r.label.trim() || null,
+          botPriceListId: r.botPriceListId
         }))
       );
       toast.success('Tiers de precio guardados');
@@ -166,15 +193,21 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
             <tr className="border-b text-left">
               <th className="pb-2 pr-4 font-medium text-muted-foreground">Bulto (cant. mín.)</th>
               <th className="pb-2 pr-4 font-medium text-muted-foreground">Nombre</th>
-              <th className="pb-2 pr-4 font-medium text-muted-foreground">Lista de precios</th>
+              <th className="pb-2 pr-4 font-medium text-muted-foreground">Lista web</th>
               <th className="pb-2 pr-4 font-medium text-muted-foreground">Precio/u</th>
+              <th className="pb-2 pr-4 font-medium text-muted-foreground">Lista bot WhatsApp</th>
+              <th className="pb-2 pr-4 font-medium text-muted-foreground">Precio/u bot</th>
               <th className="pb-2 font-medium text-muted-foreground"></th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {rows.map((row, index) => {
               const isUnit = row.minQuantity === 1;
-              const price = unitPrice(row);
+              const price = priceFor(row.priceListId);
+              const botPrice = priceFor(row.botPriceListId);
+              // Fila cargada del servidor: manda su flag; si el admin eligió otra lista, está activa.
+              const webInactive = row.priceListId !== '' && row.priceListActive === false;
+              const botInactive = row.botPriceListId !== null && row.botPriceListActive === false;
 
               return (
                 <tr key={index}>
@@ -208,12 +241,23 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
                   <td className="py-2 pr-4">
                     <Select
                       value={row.priceListId}
-                      onValueChange={(v) => updateRow(index, { priceListId: v })}
+                      onValueChange={(v) =>
+                        updateRow(index, {
+                          priceListId: v,
+                          priceListName: undefined,
+                          priceListActive: undefined
+                        })
+                      }
                     >
                       <SelectTrigger className="w-48">
                         <SelectValue placeholder="Seleccionar lista..." />
                       </SelectTrigger>
                       <SelectContent>
+                        {webInactive && (
+                          <SelectItem value={row.priceListId} disabled>
+                            {row.priceListName ?? 'Lista'} (inactiva)
+                          </SelectItem>
+                        )}
                         {priceLists.map((pl) => (
                           <SelectItem key={pl.id} value={pl.id}>
                             {pl.name} ({pl.margin}%)
@@ -224,6 +268,44 @@ export function PriceTiersSection({ productId, costPrice }: PriceTiersSectionPro
                   </td>
                   <td className="py-2 pr-4 text-muted-foreground">
                     {price !== null ? formatPrice(price) : effectiveCost > 0 ? '—' : 'sin costo'}
+                  </td>
+                  <td className="py-2 pr-4">
+                    <Select
+                      value={row.botPriceListId ?? NO_BOT_LIST}
+                      onValueChange={(v) =>
+                        updateRow(index, {
+                          botPriceListId: v === NO_BOT_LIST ? null : v,
+                          botPriceListName: undefined,
+                          botPriceListActive: undefined
+                        })
+                      }
+                    >
+                      <SelectTrigger className="w-48">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_BOT_LIST}>No se vende</SelectItem>
+                        {botInactive && row.botPriceListId && (
+                          <SelectItem value={row.botPriceListId} disabled>
+                            {row.botPriceListName ?? 'Lista'} (inactiva)
+                          </SelectItem>
+                        )}
+                        {priceLists.map((pl) => (
+                          <SelectItem key={pl.id} value={pl.id}>
+                            {pl.name} ({pl.margin}%)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </td>
+                  <td className="py-2 pr-4 text-muted-foreground">
+                    {row.botPriceListId === null
+                      ? '—'
+                      : botPrice !== null
+                        ? formatPrice(botPrice)
+                        : effectiveCost > 0
+                          ? '—'
+                          : 'sin costo'}
                   </td>
                   <td className="py-2">
                     <Button

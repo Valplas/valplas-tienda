@@ -77,14 +77,16 @@ export async function listCategories() {
  */
 export async function searchProducts(filters: CatalogProductsQuery) {
   const { products, total, search_mode } = await catalogRepository.findPublicProducts(filters, {
-    includeTags: true
+    includeTags: true,
+    channel: 'bot'
   });
   return { products: products.map(toBotProduct), total, searchMode: search_mode };
 }
 
 export async function getProduct(id: string) {
   const [product] = await catalogRepository.findPublicProductsByIds([id], {
-    includeTags: true
+    includeTags: true,
+    channel: 'bot'
   });
   if (!product) {
     throw new AppError('PRODUCT_NOT_FOUND', 'Producto no encontrado', 404);
@@ -226,7 +228,7 @@ async function buildQuoteLines(
   lines: Awaited<ReturnType<typeof priceOrderItems>>['lines']
 ): Promise<Map<number, BotQuoteLine>> {
   const productIds = [...new Set(lines.map((line) => line.product_id))];
-  const products = await catalogRepository.findPublicProductsByIds(productIds);
+  const products = await catalogRepository.findPublicProductsByIds(productIds, { channel: 'bot' });
   const tierByKey = new Map(
     products.flatMap((product) =>
       product.tiers.map((tier) => [`${product.id}:${tier.price_list_id}`, tier] as const)
@@ -258,7 +260,10 @@ export async function quote(input: QuoteInput) {
   }
 
   const expanded = await expandBotItems(input.items);
-  const pricing = await priceOrderItems(expanded.pricingItems, { requireTier: true });
+  const pricing = await priceOrderItems(expanded.pricingItems, {
+    requireTier: true,
+    priceChannel: 'bot'
+  });
   const { lines, subtotal } = pricing;
   const problems = [
     ...expanded.problems,
@@ -397,7 +402,10 @@ export async function createOrder(input: CreateBotOrderInput) {
   }
   if (expanded.unitsPlans.length > 0) {
     // Mismo chequeo que /quote antes de reservar stock y cobrar
-    const pricing = await priceOrderItems(expanded.pricingItems, { requireTier: true });
+    const pricing = await priceOrderItems(expanded.pricingItems, {
+      requireTier: true,
+      priceChannel: 'bot'
+    });
     const [mismatch] = findUnitsPlanMismatches(expanded.unitsPlans, pricing.lines);
     if (mismatch) throw pricingProblemToError(mismatch);
   }

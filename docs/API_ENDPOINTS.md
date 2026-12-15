@@ -56,8 +56,25 @@ Base URL: `http://localhost:3001/api` (desarrollo) / `https://valplas-tienda-dev
 
 ### Precios por cantidad (presentaciones, admin)
 
-- `GET /products/:id/price-tiers` y `PUT /products/:id/price-tiers` (reemplaza todas las presentaciones del
-  producto). Cada tier: `{ priceListId, minQuantity, label? }`.
+- `GET /products/:id/price-tiers` (solo admin/owner; sin sesión 401) y `PUT /products/:id/price-tiers`
+  (reemplaza todas las presentaciones del producto, en una sola transacción). Cada tier del PUT:
+  `{ priceListId, botPriceListId?, minQuantity, label? }`.
+- Respuesta (GET y PUT) por tier: `{ id, productId, priceListId, priceListName, priceListActive, minQuantity,
+label, unitPrice, botPriceListId, botPriceListName, botPriceListActive, botUnitPrice, isActive, createdAt,
+updatedAt }`. "Activa" = `is_active` y sin borrar; `unitPrice` / `botUnitPrice` son `null` si la lista de esa
+  columna no está activa (el GET igual devuelve la presentación). Sin lista del bot los cuatro campos `bot*`
+  son `null`.
+- `botPriceListId` del PUT: UUID = asigna esa lista del bot, `null` = el bot no vende la presentación,
+  **ausente = conserva** la que tenía esa `minQuantity`. Una lista que cambia (web o bot) debe estar activa
+  (`400 PRICE_LIST_NOT_FOUND`); una inactiva se acepta solo si esa presentación ya la tenía en esa columna.
+  La lista del bot no puede repetirse entre presentaciones:
+  - repetida dentro del body: `400 VALIDATION_ERROR` (refine de Zod, "No puede haber dos presentaciones con
+    la misma lista del bot");
+  - choque contra una lista del bot conservada (ausente en el body): `400 DUPLICATE_BOT_PRICE_LIST`.
+
+  La misma lista puede ser web de una presentación y del bot de otra. La asignación masiva web ignora
+  `botPriceListId` y conserva las listas del bot.
+
 - `label` (opcional, ≤ 40 caracteres, `""` se guarda como `null`): nombre de la presentación, por ejemplo
   `"Bulto de 10 paquetes"`. Si falta, se usa un nombre por defecto (`Bulto`, `Bulto x12`, o la unidad de venta
   para la presentación base).
@@ -65,6 +82,28 @@ Base URL: `http://localhost:3001/api` (desarrollo) / `https://valplas-tienda-dev
   (`400 VALIDATION_ERROR`, "No puede haber dos presentaciones con la misma lista de precios"). Lo mismo
   aplica a `POST /products/price-tiers/bulk-preview` y `bulk-confirm`. Motivo: el precio se busca por
   (producto, lista) y con listas repetidas la línea podría resolverse a otro bulto.
+
+### Asignación masiva de listas del bot (admin)
+
+- `POST /products/price-tiers/bot-bulk-preview` y `POST /products/price-tiers/bot-bulk-confirm` (solo
+  admin/owner; sin sesión 401). Body en camelCase:
+  `{ mappings: [{ webPriceListId, botPriceListId }], filter: { all | categoryId | brandId }, conflictResolution? }`
+  (`conflictResolution: 'skip' | 'overwrite'` solo en confirm). `mappings`: mínimo 1, UUIDs, sin
+  `webPriceListId` repetido (`400 VALIDATION_ERROR`, "No puede haber dos filas con la misma lista web"); dos
+  filas sí pueden ir a la misma lista del bot. Todas las listas deben estar activas
+  (`400 PRICE_LIST_NOT_FOUND`).
+- Por cada presentación cuya lista web tiene fila: sin lista del bot se asigna; con otra distinta es un
+  **conflicto** (`overwrite` asigna, `skip` no cambia y suma a `omitted`); si el destino ya es la actual no
+  hace nada. Nunca crea presentaciones ni cambia `priceListId`.
+- **Choque:** si el resultado dejaría una lista del bot repetida dentro de un producto, ese producto se
+  saltea entero (también con `overwrite`) y se informa en `skippedProducts`.
+- Preview (no escribe): `{ toAssign: { skip, overwrite }, conflicts: [{ productId, productName, minQuantity,
+currentBotPriceListName, newBotPriceListName }], skippedProducts: { skip: [...], overwrite: [...] } }`,
+  con `skippedProducts[i] = { productId, productName, botPriceListName }`. `toAssign` es la cantidad de
+  presentaciones que se asignarían con cada opción (`skip` / `overwrite`).
+- Confirm: `{ assigned, omitted, skippedProducts }`. Recalcula todo en el servidor, en una transacción, con
+  los productos y presentaciones bloqueados, y un solo `UPDATE` (el intercambio de listas entre
+  presentaciones es válido).
 
 ## 📂 Categories
 

@@ -15,6 +15,7 @@ import * as shippingRepository from '../shipping/shipping.repository.js';
 import { findProductsByIds } from '../products/product.repository.js';
 import { getTiersForCartItems } from '../cart/cart.repository.js';
 import { describeLineTier, presentationSnapshot } from '../catalog/presentation.js';
+import { priceChannelForSalesChannel, type PriceChannel } from '../price-lists/price-channel.js';
 import { findPriceListsByIds } from '../price-lists/price-list.repository.js';
 import type { PoolClient } from 'pg';
 import { transaction } from '../../infrastructure/database/client.js';
@@ -171,7 +172,8 @@ export async function getOrderByNumber(
   return toOrderDetailView(orderWithDetails, isAdmin);
 }
 
-export interface CreateOrderOptions extends CreateOrderChannelOptions, OrderPricingOptions {
+export interface CreateOrderOptions
+  extends CreateOrderChannelOptions, Pick<OrderPricingOptions, 'requireTier'> {
   /**
    * No crear el link de MP dentro de createOrder: el llamador lo crea después con
    * createPaymentLinkForOrder y decide qué hacer si MP falla (el bot devuelve la orden igual
@@ -201,8 +203,12 @@ export async function createOrder(
   }
 
   // Validate items and calculate totals (batch, sin N+1). El primer problema corta el pedido.
+  // El canal de precio lo define el canal de venta; el llamador no lo elige
+  const priceChannel = priceChannelForSalesChannel(options.channel ?? 'web');
   const { lines, subtotal, problems } = await priceOrderItems(data.items, {
-    requireTier: options.requireTier
+    // En el canal bot nunca se vende al costo: exige tier sin depender del llamador
+    requireTier: options.requireTier || priceChannel === 'bot',
+    priceChannel
   });
   if (problems.length > 0) {
     throw pricingProblemToError(problems[0]);
@@ -386,13 +392,19 @@ export async function cancelOrder(
  * misma fórmula que price-list.service.calculatePrice: costo × (1 + margen/100), truncado.
  */
 async function resolveAdminItemPricing(
-  items: Array<{ product_id: string; price_list_id: string }>
+  items: Array<{ product_id: string; price_list_id: string }>,
+  options: {
+    priceChannel: PriceChannel;
+    /** Líneas ya existentes del pedido por "productId:priceListId": conservan bulto y texto. */
+    snapshots?: ReadonlyMap<string, { bundleSize: number; presentationLabel: string | null }>;
+  }
 ) {
   const [products, priceLists, tierMap] = await Promise.all([
     findProductsByIds([...new Set(items.map((i) => i.product_id))]),
     findPriceListsByIds([...new Set(items.map((i) => i.price_list_id))]),
     getTiersForCartItems(
-      items.map((i) => ({ productId: i.product_id, priceListId: i.price_list_id }))
+      items.map((i) => ({ productId: i.product_id, priceListId: i.price_list_id })),
+      options.priceChannel
     )
   ]);
   const productMap = new Map(products.map((p) => [p.id, p]));
@@ -412,26 +424,30 @@ async function resolveAdminItemPricing(
       throw new AppError('PRICE_LIST_NOT_FOUND', 'Lista de precios no encontrada', 404);
     }
 
-    const tier = tierMap.get(`${item.product_id}:${item.price_list_id}`);
-    const bundleSize = tier?.minQuantity ?? 1;
+    const key = `${item.product_id}:${item.price_list_id}`;
+    const snapshot = options.snapshots?.get(key);
+    const tier = tierMap.get(key);
+    const bundleSize = snapshot?.bundleSize ?? tier?.minQuantity ?? 1;
     const costPrice = Number(product.costPrice);
     const unitPrice = Math.trunc(costPrice * (1 + Number(priceList.margin) / 100) * 100) / 100;
 
-    const presentationLabelSnapshot = presentationSnapshot(
-      describeLineTier(
-        {
-          label: product.unitLabel,
-          contentQuantity: product.unitContentQuantity,
-          contentLabel: product.unitContentLabel
-        },
-        {
-          priceListId: item.price_list_id,
-          minQuantity: bundleSize,
-          unitPrice,
-          label: tier?.label ?? null
-        }
-      )
-    );
+    const presentationLabelSnapshot = snapshot
+      ? snapshot.presentationLabel
+      : presentationSnapshot(
+          describeLineTier(
+            {
+              label: product.unitLabel,
+              contentQuantity: product.unitContentQuantity,
+              contentLabel: product.unitContentLabel
+            },
+            {
+              priceListId: item.price_list_id,
+              minQuantity: bundleSize,
+              unitPrice,
+              label: tier?.label ?? null
+            }
+          )
+        );
 
     return { product, bundleSize, unitPrice, costPrice, presentationLabelSnapshot };
   });
@@ -476,7 +492,7 @@ export async function createAdminOrder(
   const validatedItems = [];
 
   // Precios, bultos y producto de TODOS los ítems en 3 queries (antes: 4 por ítem)
-  const pricing = await resolveAdminItemPricing(data.items);
+  const pricing = await resolveAdminItemPricing(data.items, { priceChannel: 'web' });
 
   for (const [index, item] of data.items.entries()) {
     const {
@@ -694,7 +710,22 @@ export async function updateAdminOrder(
 
   const enrichedItems = [];
   // Precios, bultos y producto de TODOS los ítems en 3 queries (antes: 4 por ítem)
-  const pricing = await resolveAdminItemPricing(activeItems);
+  // Las líneas que ya estaban conservan su bulto (aunque la lista cambie o el pedido sea previo a
+  // las listas del bot); las nuevas toman el tier del canal del pedido.
+  const snapshots = new Map<string, { bundleSize: number; presentationLabel: string | null }>();
+  for (const row of await orderRepository.findOrderItemSnapshots(orderId)) {
+    const key = `${row.product_id}:${row.price_list_id}`;
+    if (row.price_list_id && !snapshots.has(key)) {
+      snapshots.set(key, {
+        bundleSize: row.bundle_size_snapshot,
+        presentationLabel: row.presentation_label_snapshot
+      });
+    }
+  }
+  const pricing = await resolveAdminItemPricing(activeItems, {
+    priceChannel: priceChannelForSalesChannel(order.sales_channel),
+    snapshots
+  });
   for (const [index, item] of activeItems.entries()) {
     const {
       product,
