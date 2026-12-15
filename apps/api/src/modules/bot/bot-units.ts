@@ -78,7 +78,7 @@ export async function expandBotItems(items: BotItemInput[]): Promise<ExpandedBot
   const [tiersByProduct, products] =
     unitsProductIds.length > 0
       ? await Promise.all([
-          getActiveTiersByProductIds(unitsProductIds),
+          getActiveTiersByProductIds(unitsProductIds, 'bot'),
           findProductsByIds(unitsProductIds)
         ])
       : [new Map<string, TierForDisplay[]>(), []];

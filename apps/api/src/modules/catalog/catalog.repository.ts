@@ -17,6 +17,7 @@ import {
   type TierForDisplay
 } from './presentation.js';
 import { parseSearch } from './search-parser.js';
+import { PRICE_LIST_COLUMN, type PriceChannel } from '../price-lists/price-channel.js';
 
 /** Presentación pública de un producto (sin nombre de lista: expone el margen). */
 export interface PriceTier {
@@ -74,14 +75,17 @@ export interface CatalogFilters {
   limit?: number;
 }
 
-// Precio efectivo de venta: precio del tier unitario (menor min_quantity) o,
-// si el producto no tiene lista asignada, cost_price tal cual.
+// Precio efectivo de venta: precio del tier unitario (menor min_quantity) o, en la web, si el
+// producto no tiene lista asignada, cost_price tal cual. El bot no tiene reemplazo: sin lista
+// del bot no hay precio (NULL). La columna de lista sale de un mapa fijo por canal, nunca de un
+// valor recibido en un request.
 // Se calcula UNA vez por fila con LATERAL y se reutiliza (`ep.tier_price`) en SELECT, filtro y orden;
 // antes era un subquery correlacionado repetido hasta 3 veces por fila.
-const PRICE_LATERAL = `LEFT JOIN LATERAL (
+function priceLateral(channel: PriceChannel): string {
+  return `LEFT JOIN LATERAL (
   SELECT TRUNC(p.cost_price * (1 + pl.margin / 100) * 100) / 100 AS tier_price
   FROM product_price_tiers ppt
-  JOIN price_lists pl ON pl.id = ppt.price_list_id
+  JOIN price_lists pl ON pl.id = ppt.${PRICE_LIST_COLUMN[channel]}
   WHERE ppt.product_id = p.id
     AND ppt.is_active = true
     AND pl.is_active = true
@@ -89,20 +93,30 @@ const PRICE_LATERAL = `LEFT JOIN LATERAL (
   ORDER BY ppt.min_quantity ASC
   LIMIT 1
 ) ep ON true`;
+}
 
-const EFFECTIVE_PRICE_SQL = 'COALESCE(ep.tier_price, p.cost_price)';
+function effectivePriceSql(channel: PriceChannel): string {
+  return channel === 'bot' ? 'ep.tier_price' : 'COALESCE(ep.tier_price, p.cost_price)';
+}
 
 // Mapea la opción de orden a su cláusula SQL. Whitelist estricta: evita
 // inyección y valores inválidos caen a 'featured'. `p.id` desempata: sin él el orden
 // no es determinista y la paginación por OFFSET puede repetir o saltear productos.
-const ORDER_BY_CLAUSE: Record<CatalogSort, string> = {
-  featured: 'p.is_featured DESC, p.name ASC, p.id ASC',
-  price_asc: `${EFFECTIVE_PRICE_SQL} ASC, p.name ASC, p.id ASC`,
-  price_desc: `${EFFECTIVE_PRICE_SQL} DESC, p.name ASC, p.id ASC`,
-  name_asc: 'p.name ASC, p.id ASC',
-  name_desc: 'p.name DESC, p.id ASC',
-  newest: 'p.created_at DESC, p.id ASC'
-};
+// En el bot los productos sin precio van al final en los dos sentidos (en DESC Postgres pone
+// los NULL primero por defecto).
+function orderByClause(sort: CatalogSort, channel: PriceChannel): string {
+  const price = effectivePriceSql(channel);
+  const nulls = channel === 'bot' ? ' NULLS LAST' : '';
+  const clauses: Record<CatalogSort, string> = {
+    featured: 'p.is_featured DESC, p.name ASC, p.id ASC',
+    price_asc: `${price} ASC${nulls}, p.name ASC, p.id ASC`,
+    price_desc: `${price} DESC${nulls}, p.name ASC, p.id ASC`,
+    name_asc: 'p.name ASC, p.id ASC',
+    name_desc: 'p.name DESC, p.id ASC',
+    newest: 'p.created_at DESC, p.id ASC'
+  };
+  return clauses[sort] ?? clauses.featured;
+}
 
 interface CatalogRow {
   id: string;
@@ -126,6 +140,8 @@ interface CatalogRow {
 export interface PublicProductOptions {
   /** Completa `tags` (producto + categoría y ancestros). Solo para el bot. */
   includeTags?: boolean;
+  /** Canal de precio: lista de cada presentación (`web` por defecto, `bot` = lista del bot). */
+  channel?: PriceChannel;
 }
 
 export interface PublicProductsPage {
@@ -145,6 +161,7 @@ interface PageQuery {
   params: unknown[];
   sort: CatalogSort | undefined;
   hasPriceFilter: boolean;
+  channel: PriceChannel;
   limit: number;
   offset: number;
 }
@@ -176,6 +193,8 @@ export async function findPublicProducts(
     page = 1,
     limit = 20
   } = filters;
+  const channel = options.channel ?? 'web';
+  const effectivePrice = effectivePriceSql(channel);
   const conditions: string[] = ['p.deleted_at IS NULL', 'p.is_active = true'];
   if (!include_out_of_stock) {
     conditions.push('(p.stock - p.reserved_stock) > 0');
@@ -194,12 +213,12 @@ export async function findPublicProducts(
 
   if (min_price !== undefined) {
     params.push(min_price);
-    conditions.push(`${EFFECTIVE_PRICE_SQL} >= $${params.length}`);
+    conditions.push(`${effectivePrice} >= $${params.length}`);
   }
 
   if (max_price !== undefined) {
     params.push(max_price);
-    conditions.push(`${EFFECTIVE_PRICE_SQL} <= $${params.length}`);
+    conditions.push(`${effectivePrice} <= $${params.length}`);
   }
 
   const pageQuery: PageQuery = {
@@ -207,6 +226,7 @@ export async function findPublicProducts(
     params,
     sort,
     hasPriceFilter: min_price !== undefined || max_price !== undefined,
+    channel,
     limit,
     offset: (page - 1) * limit
   };
@@ -243,14 +263,14 @@ async function findPageIds(
   pageQuery: PageQuery,
   attempt: SearchAttempt | null
 ): Promise<{ ids: string[]; total: number }> {
-  const { conditions, sort, hasPriceFilter, limit, offset } = pageQuery;
+  const { conditions, sort, hasPriceFilter, channel, limit, offset } = pageQuery;
   const search = attempt ? buildSearchSql(attempt, pageQuery.params.length + 1) : null;
   const byRelevance = search !== null && (sort === undefined || sort === 'featured');
 
   const where = (search ? [...conditions, `(${search.where})`] : conditions).join(' AND ');
-  let orderBy = ORDER_BY_CLAUSE[sort ?? 'featured'] ?? ORDER_BY_CLAUSE.featured;
+  let orderBy = orderByClause(sort ?? 'featured', channel);
   if (byRelevance && search) {
-    orderBy = `${search.score} DESC, ${ORDER_BY_CLAUSE.featured}`;
+    orderBy = `${search.score} DESC, ${orderByClause('featured', channel)}`;
     if (attempt?.mode === 'relaxed') orderBy = `${search.matched} DESC, ${orderBy}`;
   }
 
@@ -262,8 +282,8 @@ async function findPageIds(
   const pageParams = byRelevance && search ? [...pageQuery.params, ...search.params] : whereParams;
 
   const sortsByPrice = !byRelevance && (sort === 'price_asc' || sort === 'price_desc');
-  const pageJoin = hasPriceFilter || sortsByPrice ? PRICE_LATERAL : '';
-  const countJoin = hasPriceFilter ? PRICE_LATERAL : '';
+  const pageJoin = hasPriceFilter || sortsByPrice ? priceLateral(channel) : '';
+  const countJoin = hasPriceFilter ? priceLateral(channel) : '';
   const withClause = search ? SEARCH_WITH : '';
   const searchJoins = search ? SEARCH_JOINS : '';
 
@@ -337,11 +357,13 @@ export async function getCategoryChainTags(categoryIds: string[]): Promise<Map<s
  * ni margen. Productos sin tiers no aparecen en el mapa.
  */
 export async function getActiveTiersByProductIds(
-  productIds: string[]
+  productIds: string[],
+  channel: PriceChannel = 'web'
 ): Promise<Map<string, TierForDisplay[]>> {
   const result = new Map<string, TierForDisplay[]>();
   if (productIds.length === 0) return result;
 
+  const listColumn = PRICE_LIST_COLUMN[channel];
   const { rows } = await query<{
     product_id: string;
     min_quantity: number;
@@ -352,12 +374,12 @@ export async function getActiveTiersByProductIds(
     `SELECT
       ppt.product_id,
       ppt.min_quantity,
-      ppt.price_list_id,
+      ppt.${listColumn} AS price_list_id,
       ppt.label,
       TRUNC(p.cost_price * (1 + pl.margin / 100) * 100) / 100 AS unit_price
     FROM product_price_tiers ppt
     JOIN products p ON p.id = ppt.product_id
-    JOIN price_lists pl ON pl.id = ppt.price_list_id
+    JOIN price_lists pl ON pl.id = ppt.${listColumn}
     WHERE ppt.product_id = ANY($1)
       AND ppt.is_active = true
       AND pl.is_active = true
@@ -389,6 +411,7 @@ export async function findPublicProductsByIds(
   options: PublicProductOptions = {}
 ): Promise<PublicProduct[]> {
   if (productIds.length === 0) return [];
+  const channel = options.channel ?? 'web';
 
   // Detalle, tiers y atributos solo dependen de los ids: se piden en paralelo (3 queries)
   const [detailResult, tiersByProduct, attributesByProduct] = await Promise.all([
@@ -398,7 +421,7 @@ export async function findPublicProductsByIds(
         p.sku,
         p.name,
         p.slug,
-        ${EFFECTIVE_PRICE_SQL} AS price,
+        COALESCE(${effectivePriceSql(channel)}, 0) AS price,
         (p.stock - p.reserved_stock) AS available_stock,
         p.category_id,
         p.brand_id,
@@ -410,7 +433,7 @@ export async function findPublicProductsByIds(
         p.unit_content_label,
         p.tags
       FROM products p
-      ${PRICE_LATERAL}
+      ${priceLateral(channel)}
       LEFT JOIN categories c ON c.id = p.category_id
       LEFT JOIN brands b ON b.id = p.brand_id
       LEFT JOIN LATERAL (
@@ -423,7 +446,7 @@ export async function findPublicProductsByIds(
       WHERE p.id = ANY($1) AND p.deleted_at IS NULL AND p.is_active = true`,
       [productIds]
     ),
-    getActiveTiersByProductIds(productIds),
+    getActiveTiersByProductIds(productIds, channel),
     findValuesByProductIds(productIds)
   ]);
 

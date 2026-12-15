@@ -127,6 +127,11 @@ Un producto se vende en una o más **presentaciones**. Cada una tiene una lista 
 bulto (`bundleSize`, en unidades): por ejemplo, el paquete suelto (1) o un bulto de 10 paquetes. La
 presentación de menor `bundleSize` es la **base** (la unidad de venta del producto) y las demás son bultos.
 
+Los precios y el `priceListId` son los de las **listas del bot**, que se configuran aparte de las de la web.
+Un producto puede no tener todas sus presentaciones disponibles en el bot, o ninguna (`purchasable: false`).
+No guardes un `priceListId` entre versiones del catálogo: cuando cambia una lista del bot, `catalogVersion`
+sube y los ids pueden dejar de ser válidos.
+
 ```json
 "unit": { "label": "paquete", "contains": { "quantity": 100, "of": "bolsas" } },
 "presentations": [
@@ -239,8 +244,9 @@ mismo ítem** (un ítem con `units` junto con `price_list_id` o `quantity` respo
 
 - En el formato por presentación, **`price_list_id` es obligatorio**. Si la lista no corresponde a ese
   producto, la API responde `PRICE_TIER_NOT_FOUND`.
-- Un producto con `purchasable: false` no se puede pedir por el bot: o no tiene presentaciones, o no tiene
+- Un producto con `purchasable: false` no se puede pedir por el bot: o no tiene presentaciones (lista del bot) o no tiene
   stock (`availableStock` es 0).
+- Precios y `priceListId` son los del canal bot; sin lista del bot, la presentación no se ofrece (no se usa el precio web).
 - `availableBundles` = stock disponible ÷ `bundleSize`. El stock real se valida al crear la orden.
 - Por defecto el catálogo solo lista productos activos **con stock**. Con `include_out_of_stock=true`
   también lista los agotados (ver `GET /catalog/products`).
