@@ -92,7 +92,8 @@ export interface BotBulkConflict {
 }
 
 export interface BotBulkPreviewResult {
-  toAssign: number;
+  /** Presentaciones que se asignarían con cada opción de conflicto. */
+  toAssign: { skip: number; overwrite: number };
   conflicts: BotBulkConflict[];
   skippedProducts: { skip: BotBulkSkippedProduct[]; overwrite: BotBulkSkippedProduct[] };
 }

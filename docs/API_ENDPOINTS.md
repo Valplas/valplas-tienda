@@ -93,10 +93,10 @@ updatedAt }`. "Activa" = `is_active` y sin borrar; `unitPrice` / `botUnitPrice` 
   hace nada. Nunca crea presentaciones ni cambia `priceListId`.
 - **Choque:** si el resultado dejaría una lista del bot repetida dentro de un producto, ese producto se
   saltea entero (también con `overwrite`) y se informa en `skippedProducts`.
-- Preview (no escribe): `{ toAssign, conflicts: [{ productId, productName, minQuantity,
+- Preview (no escribe): `{ toAssign: { skip, overwrite }, conflicts: [{ productId, productName, minQuantity,
 currentBotPriceListName, newBotPriceListName }], skippedProducts: { skip: [...], overwrite: [...] } }`,
   con `skippedProducts[i] = { productId, productName, botPriceListName }`. `toAssign` es la cantidad de
-  presentaciones que se asignan con `skip`.
+  presentaciones que se asignarían con cada opción (`skip` / `overwrite`).
 - Confirm: `{ assigned, omitted, skippedProducts }`. Recalcula todo en el servidor, en una transacción, con
   los productos y presentaciones bloqueados, y un solo `UPDATE` (el intercambio de listas entre
   presentaciones es válido).

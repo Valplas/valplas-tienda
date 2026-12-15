@@ -68,7 +68,7 @@ bulkRouter.post(
  *                   brandId: { type: string, format: uuid }
  *     responses:
  *       200:
- *         description: "{ toAssign, conflicts: [{ productId, productName, minQuantity, currentBotPriceListName, newBotPriceListName }], skippedProducts: { skip: [{ productId, productName, botPriceListName }], overwrite: [...] } }"
+ *         description: "{ toAssign: { skip, overwrite }, conflicts: [{ productId, productName, minQuantity, currentBotPriceListName, newBotPriceListName }], skippedProducts: { skip: [{ productId, productName, botPriceListName }], overwrite: [...] } }"
  *       400:
  *         description: VALIDATION_ERROR o PRICE_LIST_NOT_FOUND (alguna lista inactiva o borrada)
  *       401:

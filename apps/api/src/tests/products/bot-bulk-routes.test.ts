@@ -89,7 +89,7 @@ describe('POST /products/price-tiers/bot-bulk-*', () => {
     expect(res.status).toBe(200);
     const { data } = await res.json();
     // p1: web1->botD y web2->botX->botD; con skip solo asigna web1
-    expect(data.toAssign).toBe(1);
+    expect(data.toAssign).toEqual({ skip: 1, overwrite: 0 });
     expect(data.conflicts).toEqual([
       {
         productId: p1.id,

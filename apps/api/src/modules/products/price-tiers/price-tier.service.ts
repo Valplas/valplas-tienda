@@ -123,7 +123,7 @@ export async function botBulkPreview(req: BotBulkPreviewRequest): Promise<BotBul
   ]);
 
   return {
-    toAssign: skipPlan.updates.length,
+    toAssign: { skip: skipPlan.updates.length, overwrite: overwritePlan.updates.length },
     conflicts: conflicts.map((c) => ({
       productId: c.row.productId,
       productName: c.row.productName,
@@ -140,26 +140,27 @@ export async function botBulkPreview(req: BotBulkPreviewRequest): Promise<BotBul
 
 export async function botBulkConfirm(req: BotBulkConfirmRequest): Promise<BotBulkConfirmResult> {
   assertFilterValid(req.filter);
-  await assertMappingListsExist(req);
   const mappings = toMappingMap(req);
 
-  const plan = await transaction(async (client) => {
+  return transaction(async (client) => {
+    // Dentro de la transacción: una lista desactivada entre el chequeo y la escritura no se asigna
+    await assertMappingListsExist(req, client);
     // Primero los productos y después los tiers: mismo orden que el PUT por producto
     await repository.lockFilteredProducts(client, req.filter);
     const rows = await repository.findTiersForBotAssignment(req.filter, client);
     const result = planBotAssignment(rows, mappings, req.conflictResolution);
     await repository.applyBotAssignments(client, result.updates);
-    return result;
+    // Los nombres también antes del commit: un fallo acá no deja la asignación guardada con un 500
+    const names = await repository.findPriceListNames(
+      [...new Set(result.skippedProducts.map((s) => s.botPriceListId))],
+      client
+    );
+    return {
+      assigned: result.updates.length,
+      omitted: result.omitted,
+      skippedProducts: toSkippedProducts(result, names)
+    };
   });
-
-  const names = await repository.findPriceListNames([
-    ...new Set(plan.skippedProducts.map((s) => s.botPriceListId))
-  ]);
-  return {
-    assigned: plan.updates.length,
-    omitted: plan.omitted,
-    skippedProducts: toSkippedProducts(plan, names)
-  };
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -234,8 +235,14 @@ function assertFilterValid(filter: BulkPreviewRequest['filter']): void {
   }
 }
 
-async function assertMappingListsExist(req: BotBulkPreviewRequest): Promise<void> {
-  await assertPriceListsExist(req.mappings.flatMap((m) => [m.webPriceListId, m.botPriceListId]));
+async function assertMappingListsExist(
+  req: BotBulkPreviewRequest,
+  client?: PoolClient
+): Promise<void> {
+  await assertPriceListsExist(
+    req.mappings.flatMap((m) => [m.webPriceListId, m.botPriceListId]),
+    client
+  );
 }
 
 function toMappingMap(req: BotBulkPreviewRequest): Map<string, string> {

@@ -357,12 +357,15 @@ export async function findTiersForBotAssignment(
 }
 
 /** Nombres de listas de precios (cualquier estado) por id. */
-export async function findPriceListNames(ids: string[]): Promise<Map<string, string>> {
+export async function findPriceListNames(
+  ids: string[],
+  client?: PoolClient
+): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
-  const result = await query<{ id: string; name: string }>(
-    'SELECT id, name FROM price_lists WHERE id = ANY($1::uuid[])',
-    [ids]
-  );
+  const sql = 'SELECT id, name FROM price_lists WHERE id = ANY($1::uuid[])';
+  const result = client
+    ? await client.query<{ id: string; name: string }>(sql, [ids])
+    : await query<{ id: string; name: string }>(sql, [ids]);
   return new Map(result.rows.map((r) => [r.id, r.name]));
 }
 
