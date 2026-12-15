@@ -120,3 +120,79 @@ export async function bulkConfirmTiers(
 
   throw new Error(response.error?.message || 'Error al confirmar asignación');
 }
+
+// ============================================================================
+// Asignación masiva de listas del bot (espejo de price-tier.types.ts de la API)
+// ============================================================================
+
+export interface BotListMapping {
+  webPriceListId: string;
+  botPriceListId: string;
+}
+
+export interface BotSkippedProduct {
+  productId: string;
+  productName: string;
+  botPriceListName: string;
+}
+
+export interface BotBulkConflict {
+  productId: string;
+  productName: string;
+  minQuantity: number;
+  currentBotPriceListName: string;
+  newBotPriceListName: string;
+}
+
+export interface BotBulkPreviewResult {
+  /** Presentaciones que se asignarían con cada opción de conflicto. */
+  toAssign: { skip: number; overwrite: number };
+  conflicts: BotBulkConflict[];
+  skippedProducts: { skip: BotSkippedProduct[]; overwrite: BotSkippedProduct[] };
+}
+
+export interface BotBulkConfirmResult {
+  assigned: number;
+  omitted: number;
+  skippedProducts: BotSkippedProduct[];
+}
+
+/**
+ * Preview de asignación masiva de listas del bot (admin)
+ */
+export async function botBulkPreview(
+  mappings: BotListMapping[],
+  filter: BulkPreviewFilter
+): Promise<BotBulkPreviewResult> {
+  const response = await post<BotBulkPreviewResult>('/products/price-tiers/bot-bulk-preview', {
+    mappings,
+    filter
+  });
+
+  if (response.success && response.data) {
+    return response.data;
+  }
+
+  throw new Error(response.error?.message || 'Error al obtener preview');
+}
+
+/**
+ * Confirmar asignación masiva de listas del bot (admin)
+ */
+export async function botBulkConfirm(
+  mappings: BotListMapping[],
+  filter: BulkPreviewFilter,
+  conflictResolution: 'skip' | 'overwrite'
+): Promise<BotBulkConfirmResult> {
+  const response = await post<BotBulkConfirmResult>('/products/price-tiers/bot-bulk-confirm', {
+    mappings,
+    filter,
+    conflictResolution
+  });
+
+  if (response.success && response.data) {
+    return response.data;
+  }
+
+  throw new Error(response.error?.message || 'Error al confirmar asignación');
+}
