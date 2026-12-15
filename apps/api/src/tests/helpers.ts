@@ -300,28 +300,28 @@ export interface TestTier {
  * productos reales. El cleanup de setup.ts borra el producto (y el tier por CASCADE).
  */
 export async function createTestTier(minAvailable = 50, bundleSize = 1): Promise<TestTier> {
-  const list = await query<{ id: string; margin: string }>(
-    `SELECT id, margin FROM price_lists
+  const costPrice = 1000;
+  const list = await query<{ id: string; unitPrice: number }>(
+    `SELECT id, (TRUNC($1::numeric * (1 + margin / 100), 2))::float AS "unitPrice" FROM price_lists
      WHERE is_active = true AND deleted_at IS NULL AND name NOT LIKE 'vitest-%'
      ORDER BY created_at
-     LIMIT 1`
+     LIMIT 1`,
+    [costPrice]
   );
   if (!list.rows[0]) {
     throw new Error('No hay lista de precios activa para crear un tier');
   }
-  const costPrice = 1000;
   const product = await createTestProduct({
     stock: minAvailable,
     costPrice,
     tiers: [{ minQuantity: bundleSize, priceListId: list.rows[0].id }]
   });
-  const unitPrice = Math.trunc(costPrice * (1 + Number(list.rows[0].margin) / 100) * 100) / 100;
   return {
     tierId: product.tierIds[0],
     productId: product.id,
     priceListId: list.rows[0].id,
     bundleSize,
-    unitPrice
+    unitPrice: list.rows[0].unitPrice
   };
 }
 
