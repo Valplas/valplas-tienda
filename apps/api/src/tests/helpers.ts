@@ -123,6 +123,21 @@ export interface TestProduct {
   reserved_stock: number;
 }
 
+/** Lista de precios de test (`vitest-list-<suffix>`); la borra el cleanup de setup.ts. */
+export async function createTestPriceList(opts: {
+  margin: number;
+  isActive?: boolean;
+  deleted?: boolean;
+}): Promise<{ id: string; name: string; margin: number }> {
+  const name = `vitest-list-${uniqueSuffix()}`;
+  const result = await query<{ id: string }>(
+    `INSERT INTO price_lists (name, margin, is_active, deleted_at)
+     VALUES ($1, $2, $3, CASE WHEN $4::boolean THEN NOW() END) RETURNING id`,
+    [name, opts.margin, opts.isActive ?? true, opts.deleted ?? false]
+  );
+  return { id: result.rows[0].id, name, margin: opts.margin };
+}
+
 /** Toma un producto real del catálogo con stock disponible suficiente. */
 export async function getTestProduct(minAvailable = 10): Promise<TestProduct> {
   const result = await query<TestProduct>(
@@ -285,7 +300,13 @@ export interface TestTier {
  */
 export async function createTestTier(minAvailable = 50, bundleSize = 1): Promise<TestTier> {
   const result = await query<TestTier>(
-    `WITH product AS (
+    `WITH list AS (
+       SELECT id, margin FROM price_lists
+       WHERE is_active = true AND deleted_at IS NULL AND name NOT LIKE 'vitest-%'
+       ORDER BY created_at
+       LIMIT 1
+     ),
+     product AS (
        SELECT p.id, p.cost_price FROM products p
        WHERE p.is_active = true AND p.deleted_at IS NULL
          AND (p.stock - p.reserved_stock) >= $1
@@ -293,18 +314,16 @@ export async function createTestTier(minAvailable = 50, bundleSize = 1): Promise
            SELECT 1 FROM product_price_tiers t
            WHERE t.product_id = p.id AND t.min_quantity = $2
          )
+         AND NOT EXISTS (
+           SELECT 1 FROM product_price_tiers t
+           WHERE t.product_id = p.id AND t.bot_price_list_id = (SELECT id FROM list)
+         )
        ORDER BY p.created_at
        LIMIT 1
      ),
-     list AS (
-       SELECT id, margin FROM price_lists
-       WHERE is_active = true AND deleted_at IS NULL
-       ORDER BY created_at
-       LIMIT 1
-     ),
      tier AS (
-       INSERT INTO product_price_tiers (product_id, price_list_id, min_quantity, is_active)
-       SELECT product.id, list.id, $2, true FROM product, list
+       INSERT INTO product_price_tiers (product_id, price_list_id, bot_price_list_id, min_quantity, is_active)
+       SELECT product.id, list.id, list.id, $2, true FROM product, list
        RETURNING id, product_id, price_list_id, min_quantity
      )
      SELECT tier.id AS "tierId", tier.product_id AS "productId",
@@ -333,6 +352,7 @@ export interface TestCatalogProduct {
   categoryId: string;
   tierIds: string[];
   priceListIds: string[];
+  botPriceListIds: (string | null)[];
 }
 
 /**
@@ -346,7 +366,18 @@ export async function createTestProduct(
     stock?: number;
     name?: string;
     costPrice?: number;
-    tiers?: Array<{ minQuantity: number; label?: string | null }>;
+    /** `categoryId`: reusa una categoría de test existente en vez de crear otra. */
+    categoryId?: string;
+    /**
+     * Por tier: `priceListId` (ausente = la n-ésima lista activa) y `botPriceListId`
+     * (ausente = la misma lista web; `null` = sin lista del bot).
+     */
+    tiers?: Array<{
+      minQuantity: number;
+      label?: string | null;
+      priceListId?: string;
+      botPriceListId?: string | null;
+    }>;
     unit?: { label?: string | null; contentQuantity?: number | null; contentLabel?: string | null };
     /** Valores de atributos; `key` se resuelve contra attribute_definitions (seed 059 o de test). */
     attributes?: Array<{ key: string; value: string | number }>;
@@ -360,11 +391,14 @@ export async function createTestProduct(
   const name = opts.name ?? `vitest-product-${suffix}`;
   const slug = `vitest-${suffix}`;
 
-  const category = await query<{ id: string }>(
-    'INSERT INTO categories (name, slug, is_active, tags) VALUES ($1, $2, true, $3) RETURNING id',
-    [slug, slug, opts.categoryTags ?? []]
-  );
-  const categoryId = category.rows[0].id;
+  const categoryId =
+    opts.categoryId ??
+    (
+      await query<{ id: string }>(
+        'INSERT INTO categories (name, slug, is_active, tags) VALUES ($1, $2, true, $3) RETURNING id',
+        [slug, slug, opts.categoryTags ?? []]
+      )
+    ).rows[0].id;
 
   const product = await query<{ id: string; sku: string }>(
     `INSERT INTO products (sku, name, slug, category_id, cost_price, stock, reserved_stock, is_active,
@@ -388,10 +422,11 @@ export async function createTestProduct(
 
   const tierIds: string[] = [];
   const priceListIds: string[] = [];
+  const botPriceListIds: (string | null)[] = [];
   if (tiers.length > 0) {
     const lists = await query<{ id: string }>(
       `SELECT id FROM price_lists
-       WHERE is_active = true AND deleted_at IS NULL
+       WHERE is_active = true AND deleted_at IS NULL AND name NOT LIKE 'vitest-%'
        ORDER BY created_at
        LIMIT $1`,
       [tiers.length]
@@ -400,14 +435,16 @@ export async function createTestProduct(
       throw new Error(`Se necesitan ${tiers.length} listas de precios activas en la DB de test`);
     }
     for (const [index, tier] of tiers.entries()) {
-      const priceListId = lists.rows[index].id;
+      const priceListId = tier.priceListId ?? lists.rows[index].id;
+      const botPriceListId = tier.botPriceListId === undefined ? priceListId : tier.botPriceListId;
       const inserted = await query<{ id: string }>(
-        `INSERT INTO product_price_tiers (product_id, price_list_id, min_quantity, label, is_active)
-         VALUES ($1, $2, $3, $4, true) RETURNING id`,
-        [id, priceListId, tier.minQuantity, tier.label ?? null]
+        `INSERT INTO product_price_tiers (product_id, price_list_id, bot_price_list_id, min_quantity, label, is_active)
+         VALUES ($1, $2, $3, $4, $5, true) RETURNING id`,
+        [id, priceListId, botPriceListId, tier.minQuantity, tier.label ?? null]
       );
       tierIds.push(inserted.rows[0].id);
       priceListIds.push(priceListId);
+      botPriceListIds.push(botPriceListId);
     }
   }
 
@@ -423,5 +460,5 @@ export async function createTestProduct(
     }
   }
 
-  return { id, sku, name, slug, categoryId, tierIds, priceListIds };
+  return { id, sku, name, slug, categoryId, tierIds, priceListIds, botPriceListIds };
 }
