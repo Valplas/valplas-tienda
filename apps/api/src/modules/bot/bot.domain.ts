@@ -260,7 +260,10 @@ export async function quote(input: QuoteInput) {
   }
 
   const expanded = await expandBotItems(input.items);
-  const pricing = await priceOrderItems(expanded.pricingItems, { requireTier: true });
+  const pricing = await priceOrderItems(expanded.pricingItems, {
+    requireTier: true,
+    priceChannel: 'bot'
+  });
   const { lines, subtotal } = pricing;
   const problems = [
     ...expanded.problems,
@@ -399,7 +402,10 @@ export async function createOrder(input: CreateBotOrderInput) {
   }
   if (expanded.unitsPlans.length > 0) {
     // Mismo chequeo que /quote antes de reservar stock y cobrar
-    const pricing = await priceOrderItems(expanded.pricingItems, { requireTier: true });
+    const pricing = await priceOrderItems(expanded.pricingItems, {
+      requireTier: true,
+      priceChannel: 'bot'
+    });
     const [mismatch] = findUnitsPlanMismatches(expanded.unitsPlans, pricing.lines);
     if (mismatch) throw pricingProblemToError(mismatch);
   }

@@ -15,6 +15,7 @@ import * as shippingRepository from '../shipping/shipping.repository.js';
 import { findProductsByIds } from '../products/product.repository.js';
 import { getTiersForCartItems } from '../cart/cart.repository.js';
 import { describeLineTier, presentationSnapshot } from '../catalog/presentation.js';
+import { priceChannelForSalesChannel } from '../price-lists/price-channel.js';
 import { findPriceListsByIds } from '../price-lists/price-list.repository.js';
 import type { PoolClient } from 'pg';
 import { transaction } from '../../infrastructure/database/client.js';
@@ -171,7 +172,8 @@ export async function getOrderByNumber(
   return toOrderDetailView(orderWithDetails, isAdmin);
 }
 
-export interface CreateOrderOptions extends CreateOrderChannelOptions, OrderPricingOptions {
+export interface CreateOrderOptions
+  extends CreateOrderChannelOptions, Pick<OrderPricingOptions, 'requireTier'> {
   /**
    * No crear el link de MP dentro de createOrder: el llamador lo crea después con
    * createPaymentLinkForOrder y decide qué hacer si MP falla (el bot devuelve la orden igual
@@ -202,7 +204,9 @@ export async function createOrder(
 
   // Validate items and calculate totals (batch, sin N+1). El primer problema corta el pedido.
   const { lines, subtotal, problems } = await priceOrderItems(data.items, {
-    requireTier: options.requireTier
+    requireTier: options.requireTier,
+    // El canal de precio lo define el canal de venta; el llamador no lo elige
+    priceChannel: priceChannelForSalesChannel(options.channel ?? 'web')
   });
   if (problems.length > 0) {
     throw pricingProblemToError(problems[0]);
