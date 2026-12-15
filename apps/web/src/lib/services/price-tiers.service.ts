@@ -1,7 +1,6 @@
 // apps/web/src/lib/services/price-tiers.service.ts
 
 import { get, post, put } from '../api';
-import type { PriceTier } from '@/types';
 
 export interface BulkPreviewFilter {
   all?: boolean;
@@ -14,6 +13,23 @@ export interface BulkTierInput {
   minQuantity: number;
   label?: string | null;
 }
+
+/** Presentación tal como la devuelve el GET admin (incluye listas web y bot, activas o no). */
+export interface AdminPriceTier {
+  minQuantity: number;
+  label: string | null;
+  priceListId: string;
+  priceListName: string;
+  priceListActive: boolean;
+  unitPrice: number | null;
+  botPriceListId: string | null;
+  botPriceListName: string | null;
+  botPriceListActive: boolean | null;
+  botUnitPrice: number | null;
+}
+
+/** Input del PUT por producto: el panel manda siempre botPriceListId (null = el bot no la vende). */
+export type ProductTierInput = BulkTierInput & { botPriceListId: string | null };
 
 export interface BulkConflict {
   productId: string;
@@ -37,8 +53,8 @@ export interface BulkConfirmResult {
 /**
  * Obtener tiers de un producto
  */
-export async function getProductTiers(productId: string): Promise<PriceTier[]> {
-  const response = await get<{ tiers: PriceTier[] }>(`/products/${productId}/price-tiers`);
+export async function getProductTiers(productId: string): Promise<AdminPriceTier[]> {
+  const response = await get<{ tiers: AdminPriceTier[] }>(`/products/${productId}/price-tiers`);
 
   if (response.success && response.data) {
     return response.data.tiers;
@@ -52,9 +68,9 @@ export async function getProductTiers(productId: string): Promise<PriceTier[]> {
  */
 export async function replaceProductTiers(
   productId: string,
-  tiers: BulkTierInput[]
-): Promise<PriceTier[]> {
-  const response = await put<{ tiers: PriceTier[] }>(`/products/${productId}/price-tiers`, {
+  tiers: ProductTierInput[]
+): Promise<AdminPriceTier[]> {
+  const response = await put<{ tiers: AdminPriceTier[] }>(`/products/${productId}/price-tiers`, {
     tiers
   });
 
