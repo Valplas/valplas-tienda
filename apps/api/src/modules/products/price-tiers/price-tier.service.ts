@@ -1,5 +1,6 @@
 import { AppError } from '../../../shared/middleware/error.middleware.js';
-import { query } from '../../../infrastructure/database/client.js';
+import type { PoolClient } from 'pg';
+import { query, transaction } from '../../../infrastructure/database/client.js';
 import * as repository from './price-tier.repository.js';
 import type {
   ProductPriceTier,
@@ -15,29 +16,53 @@ export async function getTiersByProduct(productId: string): Promise<ProductPrice
   return repository.findTiersByProductId(productId);
 }
 
-export async function getTierByProductAndPriceList(
-  productId: string,
-  priceListId: string
-): Promise<ProductPriceTier> {
-  const tier = await repository.findTierByProductAndPriceList(productId, priceListId);
-  if (!tier) {
-    throw new AppError(
-      'TIER_NOT_FOUND',
-      'No existe un tier activo para este producto con la lista de precios indicada',
-      404
-    );
-  }
-  return tier;
-}
-
 export async function replaceProductTiers(
   productId: string,
   tiers: ProductPriceTierInput[]
 ): Promise<ProductPriceTier[]> {
   await assertProductExists(productId);
   validateTiersInput(tiers);
-  await assertPriceListsExist(tiers.map((t) => t.priceListId));
-  return repository.replaceProductTiers(productId, tiers);
+
+  await transaction(async (client) => {
+    const current = new Map(
+      (await repository.findTierListsForUpdate(client, productId)).map((t) => [t.minQuantity, t])
+    );
+
+    // botPriceListId ausente = conservar la de esa cantidad; null = sin lista del bot
+    const resolved = tiers.map((t) => ({
+      priceListId: t.priceListId,
+      minQuantity: t.minQuantity,
+      label: t.label ?? null,
+      botPriceListId:
+        t.botPriceListId === undefined
+          ? (current.get(t.minQuantity)?.botPriceListId ?? null)
+          : t.botPriceListId
+    }));
+
+    const botIds = resolved.map((t) => t.botPriceListId).filter((id): id is string => !!id);
+    if (new Set(botIds).size !== botIds.length) {
+      throw new AppError(
+        'DUPLICATE_BOT_PRICE_LIST',
+        'No puede haber dos presentaciones con la misma lista del bot',
+        400
+      );
+    }
+
+    // Solo las listas que cambian en su columna deben estar activas
+    const changed: string[] = [];
+    for (const t of resolved) {
+      const before = current.get(t.minQuantity);
+      if (before?.priceListId !== t.priceListId) changed.push(t.priceListId);
+      if (t.botPriceListId && before?.botPriceListId !== t.botPriceListId) {
+        changed.push(t.botPriceListId);
+      }
+    }
+    if (changed.length > 0) await assertPriceListsExist(changed, client);
+
+    await repository.replaceProductTiers(client, productId, resolved);
+  });
+
+  return repository.findTiersByProductId(productId);
 }
 
 export async function bulkPreview(req: BulkPreviewRequest): Promise<BulkPreviewResult> {
@@ -66,12 +91,13 @@ async function assertProductExists(productId: string): Promise<void> {
   }
 }
 
-async function assertPriceListsExist(priceListIds: string[]): Promise<void> {
+async function assertPriceListsExist(priceListIds: string[], client?: PoolClient): Promise<void> {
   const unique = [...new Set(priceListIds)];
-  const result = await query<{ id: string }>(
-    'SELECT id FROM price_lists WHERE id = ANY($1) AND is_active = true AND deleted_at IS NULL',
-    [unique]
-  );
+  const sql =
+    'SELECT id FROM price_lists WHERE id = ANY($1) AND is_active = true AND deleted_at IS NULL';
+  const result = client
+    ? await client.query<{ id: string }>(sql, [unique])
+    : await query<{ id: string }>(sql, [unique]);
   if (result.rows.length !== unique.length) {
     throw new AppError(
       'PRICE_LIST_NOT_FOUND',

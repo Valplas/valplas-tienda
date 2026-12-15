@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { query } from '../../../infrastructure/database/client.js';
 import { emptyToNull } from '../product.repository.js';
 import type {
@@ -13,9 +14,14 @@ interface RawTierRow {
   product_id: string;
   price_list_id: string;
   price_list_name: string;
+  price_list_active: boolean;
   min_quantity: number;
   label: string | null;
-  unit_price: number;
+  unit_price: number | null;
+  bot_price_list_id: string | null;
+  bot_price_list_name: string | null;
+  bot_price_list_active: boolean | null;
+  bot_unit_price: number | null;
   is_active: boolean;
   created_at: Date;
   updated_at: Date;
@@ -27,15 +33,25 @@ function mapTier(row: RawTierRow): ProductPriceTier {
     productId: row.product_id,
     priceListId: row.price_list_id,
     priceListName: row.price_list_name,
+    priceListActive: row.price_list_active,
     minQuantity: Number(row.min_quantity),
     label: row.label,
-    unitPrice: Number(row.unit_price),
+    unitPrice: row.unit_price === null ? null : Number(row.unit_price),
+    botPriceListId: row.bot_price_list_id,
+    botPriceListName: row.bot_price_list_name,
+    botPriceListActive: row.bot_price_list_active,
+    botUnitPrice: row.bot_unit_price === null ? null : Number(row.bot_unit_price),
     isActive: row.is_active,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
 }
 
+/**
+ * Presentaciones activas del producto con su lista web y la del bot, sin filtrar por el estado de
+ * las listas (el panel debe poder mostrar y corregir una lista inactiva o borrada). Precio null si
+ * la lista de esa columna no está activa. Fórmula: TRUNC(cost_price * (1 + margin / 100), 2).
+ */
 export async function findTiersByProductId(productId: string): Promise<ProductPriceTier[]> {
   const result = await query<RawTierRow>(
     `SELECT
@@ -43,20 +59,27 @@ export async function findTiersByProductId(productId: string): Promise<ProductPr
        ppt.product_id,
        ppt.price_list_id,
        pl.name AS price_list_name,
+       (pl.is_active AND pl.deleted_at IS NULL) AS price_list_active,
        ppt.min_quantity,
        ppt.label,
-       -- Formula: TRUNC(cost_price * (1 + margin / 100), 2)
-       TRUNC(p.cost_price * (1 + pl.margin / 100) * 100) / 100 AS unit_price,
+       CASE WHEN pl.is_active AND pl.deleted_at IS NULL
+         THEN TRUNC(p.cost_price * (1 + pl.margin / 100) * 100) / 100
+       END AS unit_price,
+       ppt.bot_price_list_id,
+       bpl.name AS bot_price_list_name,
+       (bpl.is_active AND bpl.deleted_at IS NULL) AS bot_price_list_active,
+       CASE WHEN bpl.is_active AND bpl.deleted_at IS NULL
+         THEN TRUNC(p.cost_price * (1 + bpl.margin / 100) * 100) / 100
+       END AS bot_unit_price,
        ppt.is_active,
        ppt.created_at,
        ppt.updated_at
      FROM product_price_tiers ppt
      JOIN price_lists pl ON pl.id = ppt.price_list_id
+     LEFT JOIN price_lists bpl ON bpl.id = ppt.bot_price_list_id
      JOIN products p ON p.id = ppt.product_id
      WHERE ppt.product_id = $1
        AND ppt.is_active = true
-       AND pl.is_active = true
-       AND pl.deleted_at IS NULL
      ORDER BY ppt.min_quantity ASC`,
     [productId]
   );
@@ -64,58 +87,57 @@ export async function findTiersByProductId(productId: string): Promise<ProductPr
   return result.rows.map(mapTier);
 }
 
-export async function findTierByProductAndPriceList(
-  productId: string,
-  priceListId: string
-): Promise<ProductPriceTier | null> {
-  const result = await query<RawTierRow>(
-    `SELECT
-       ppt.id,
-       ppt.product_id,
-       ppt.price_list_id,
-       pl.name AS price_list_name,
-       ppt.min_quantity,
-       ppt.label,
-       TRUNC(p.cost_price * (1 + pl.margin / 100) * 100) / 100 AS unit_price,
-       ppt.is_active,
-       ppt.created_at,
-       ppt.updated_at
-     FROM product_price_tiers ppt
-     JOIN price_lists pl ON pl.id = ppt.price_list_id
-     JOIN products p ON p.id = ppt.product_id
-     WHERE ppt.product_id = $1
-       AND ppt.price_list_id = $2
-       AND ppt.is_active = true
-       AND pl.is_active = true
-       AND pl.deleted_at IS NULL`,
-    [productId, priceListId]
+/** Listas actuales de cada presentación, bloqueando las filas durante la transacción. */
+export async function findTierListsForUpdate(
+  client: PoolClient,
+  productId: string
+): Promise<Array<{ minQuantity: number; priceListId: string; botPriceListId: string | null }>> {
+  const result = await client.query<{
+    min_quantity: number;
+    price_list_id: string;
+    bot_price_list_id: string | null;
+  }>(
+    `SELECT min_quantity, price_list_id, bot_price_list_id
+     FROM product_price_tiers
+     WHERE product_id = $1
+     FOR UPDATE`,
+    [productId]
   );
-
-  return result.rows[0] ? mapTier(result.rows[0]) : null;
+  return result.rows.map((r) => ({
+    minQuantity: Number(r.min_quantity),
+    priceListId: r.price_list_id,
+    botPriceListId: r.bot_price_list_id
+  }));
 }
 
+/** Reemplaza todas las presentaciones del producto; corre dentro de la transacción del llamador. */
 export async function replaceProductTiers(
+  client: PoolClient,
   productId: string,
-  tiers: ProductPriceTierInput[]
-): Promise<ProductPriceTier[]> {
-  // Delete all existing tiers for this product then insert the new ones
-  await query('DELETE FROM product_price_tiers WHERE product_id = $1', [productId]);
+  tiers: Array<{
+    priceListId: string;
+    botPriceListId: string | null;
+    minQuantity: number;
+    label: string | null;
+  }>
+): Promise<void> {
+  await client.query('DELETE FROM product_price_tiers WHERE product_id = $1', [productId]);
 
-  if (tiers.length === 0) return [];
+  if (tiers.length === 0) return;
 
   const placeholders = tiers
-    .map((_, i) => `($1, $${i * 3 + 2}, $${i * 3 + 3}, $${i * 3 + 4})`)
+    .map((_, i) => `($1, $${i * 4 + 2}, $${i * 4 + 3}, $${i * 4 + 4}, $${i * 4 + 5})`)
     .join(', ');
   const values: (string | number | null)[] = [productId];
-  tiers.forEach((t) => values.push(t.priceListId, t.minQuantity, emptyToNull(t.label) ?? null));
+  tiers.forEach((t) =>
+    values.push(t.priceListId, t.botPriceListId, t.minQuantity, emptyToNull(t.label) ?? null)
+  );
 
-  await query(
-    `INSERT INTO product_price_tiers (product_id, price_list_id, min_quantity, label)
+  await client.query(
+    `INSERT INTO product_price_tiers (product_id, price_list_id, bot_price_list_id, min_quantity, label)
      VALUES ${placeholders}`,
     values
   );
-
-  return findTiersByProductId(productId);
 }
 
 export async function bulkPreview(

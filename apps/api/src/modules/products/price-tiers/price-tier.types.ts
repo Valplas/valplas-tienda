@@ -3,9 +3,17 @@ export interface ProductPriceTier {
   productId: string;
   priceListId: string;
   priceListName: string;
+  /** Lista web activa = is_active y sin borrar. */
+  priceListActive: boolean;
   minQuantity: number;
   label: string | null;
-  unitPrice: number;
+  /** null si la lista web no está activa. */
+  unitPrice: number | null;
+  botPriceListId: string | null;
+  botPriceListName: string | null;
+  botPriceListActive: boolean | null;
+  /** null si no hay lista del bot o no está activa. */
+  botUnitPrice: number | null;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -16,6 +24,8 @@ export interface ProductPriceTierInput {
   minQuantity: number;
   /** Nombre de la presentación (ej. "Bulto"). Opcional. */
   label?: string | null;
+  /** Solo lo lee el PUT del producto: UUID = asigna, null = el bot no la vende, ausente = conserva. La masiva web lo ignora. */
+  botPriceListId?: string | null;
 }
 
 export interface BulkAssignFilter {

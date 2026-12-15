@@ -35,8 +35,27 @@ const filterSchema = z
     message: 'Debe especificar un filtro: all, categoryId o brandId'
   });
 
+// PUT por producto: suma la lista del bot (ausente = conservar, null = sin lista)
+const replaceTierInputSchema = tierInputSchema.extend({
+  botPriceListId: z.string().uuid('botPriceListId debe ser un UUID válido').nullable().optional()
+});
+
+const replaceTiersSchema = z
+  .array(replaceTierInputSchema)
+  .min(1, 'Debe especificar al menos un tier')
+  .refine((tiers) => new Set(tiers.map((t) => t.priceListId)).size === tiers.length, {
+    message: 'No puede haber dos presentaciones con la misma lista de precios'
+  })
+  .refine(
+    (tiers) => {
+      const bot = tiers.map((t) => t.botPriceListId).filter((id): id is string => !!id);
+      return new Set(bot).size === bot.length;
+    },
+    { message: 'No puede haber dos presentaciones con la misma lista del bot' }
+  );
+
 export const replaceProductTiersSchema = z.object({
-  tiers: tiersSchema
+  tiers: replaceTiersSchema
 });
 
 export const bulkPreviewSchema = z.object({

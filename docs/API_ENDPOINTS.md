@@ -56,8 +56,21 @@ Base URL: `http://localhost:3001/api` (desarrollo) / `https://valplas-tienda-dev
 
 ### Precios por cantidad (presentaciones, admin)
 
-- `GET /products/:id/price-tiers` y `PUT /products/:id/price-tiers` (reemplaza todas las presentaciones del
-  producto). Cada tier: `{ priceListId, minQuantity, label? }`.
+- `GET /products/:id/price-tiers` (solo admin/owner; sin sesión 401) y `PUT /products/:id/price-tiers`
+  (reemplaza todas las presentaciones del producto, en una sola transacción). Cada tier del PUT:
+  `{ priceListId, botPriceListId?, minQuantity, label? }`.
+- Respuesta (GET y PUT) por tier: `{ id, productId, priceListId, priceListName, priceListActive, minQuantity,
+label, unitPrice, botPriceListId, botPriceListName, botPriceListActive, botUnitPrice, isActive, createdAt,
+updatedAt }`. "Activa" = `is_active` y sin borrar; `unitPrice` / `botUnitPrice` son `null` si la lista de esa
+  columna no está activa (el GET igual devuelve la presentación). Sin lista del bot los cuatro campos `bot*`
+  son `null`.
+- `botPriceListId` del PUT: UUID = asigna esa lista del bot, `null` = el bot no vende la presentación,
+  **ausente = conserva** la que tenía esa `minQuantity`. Una lista que cambia (web o bot) debe estar activa
+  (`400 PRICE_LIST_NOT_FOUND`); una inactiva se acepta solo si esa presentación ya la tenía en esa columna.
+  No puede repetirse la lista del bot entre presentaciones, tampoco contra una conservada
+  (`400 DUPLICATE_BOT_PRICE_LIST`, "No puede haber dos presentaciones con la misma lista del bot"). La misma lista
+  puede ser web de una presentación y del bot de otra. La asignación masiva web ignora `botPriceListId` y
+  conserva las listas del bot.
 - `label` (opcional, ≤ 40 caracteres, `""` se guarda como `null`): nombre de la presentación, por ejemplo
   `"Bulto de 10 paquetes"`. Si falta, se usa un nombre por defecto (`Bulto`, `Bulto x12`, o la unidad de venta
   para la presentación base).
