@@ -279,6 +279,31 @@ export async function findOrderById(id: string): Promise<Order | null> {
 }
 
 /**
+ * Bulto y texto de presentación de las líneas de un pedido (una query), para que la edición admin
+ * los conserve. Orden estable: la primera línea de cada (producto, lista) es la que manda.
+ */
+export async function findOrderItemSnapshots(orderId: string): Promise<
+  Array<{
+    product_id: string;
+    price_list_id: string | null;
+    bundle_size_snapshot: number;
+    presentation_label_snapshot: string | null;
+  }>
+> {
+  const result = await query<{
+    product_id: string;
+    price_list_id: string | null;
+    bundle_size_snapshot: number;
+    presentation_label_snapshot: string | null;
+  }>(
+    `SELECT product_id, price_list_id, bundle_size_snapshot, presentation_label_snapshot
+     FROM order_items WHERE order_id = $1 ORDER BY created_at, id`,
+    [orderId]
+  );
+  return result.rows;
+}
+
+/**
  * Find order by order number
  */
 export async function findOrderByNumber(orderNumber: string): Promise<Order | null> {
