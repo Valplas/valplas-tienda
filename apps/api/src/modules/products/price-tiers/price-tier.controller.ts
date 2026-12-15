@@ -37,3 +37,21 @@ export async function bulkConfirm(req: Request, res: Response, next: NextFunctio
     next(error);
   }
 }
+
+export async function botBulkPreview(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await service.botBulkPreview(req.body);
+    return res.json(ApiResponse.success(result));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function botBulkConfirm(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await service.botBulkConfirm(req.body);
+    return res.json(ApiResponse.success(result));
+  } catch (error) {
+    next(error);
+  }
+}

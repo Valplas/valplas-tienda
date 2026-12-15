@@ -3,7 +3,12 @@ import * as controller from './price-tier.controller.js';
 import { validate } from '../../../shared/middleware/validation.middleware.js';
 import { authMiddleware, requireRole } from '../../../shared/middleware/auth.middleware.js';
 import { apiRateLimiter } from '../../../shared/middleware/rate-limit.middleware.js';
-import { bulkPreviewSchema, bulkConfirmSchema } from './price-tier.validator.js';
+import {
+  bulkPreviewSchema,
+  bulkConfirmSchema,
+  botBulkPreviewSchema,
+  botBulkConfirmSchema
+} from './price-tier.validator.js';
 
 /**
  * Bulk price-tier operations router.
@@ -26,6 +31,109 @@ bulkRouter.post(
   requireRole(['admin', 'owner']),
   validate(bulkConfirmSchema),
   controller.bulkConfirm
+);
+
+/**
+ * @swagger
+ * /api/products/price-tiers/bot-bulk-preview:
+ *   post:
+ *     summary: Vista previa de la asignación masiva de listas del bot (no escribe)
+ *     tags: [Products]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [mappings, filter]
+ *             properties:
+ *               mappings:
+ *                 type: array
+ *                 minItems: 1
+ *                 description: Lista web -> lista del bot. Sin lista web repetida; dos filas pueden ir a la misma lista del bot
+ *                 items:
+ *                   type: object
+ *                   required: [webPriceListId, botPriceListId]
+ *                   properties:
+ *                     webPriceListId: { type: string, format: uuid }
+ *                     botPriceListId: { type: string, format: uuid }
+ *               filter:
+ *                 type: object
+ *                 description: Uno de all, categoryId o brandId
+ *                 properties:
+ *                   all: { type: boolean }
+ *                   categoryId: { type: string, format: uuid }
+ *                   brandId: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: "{ toAssign, conflicts: [{ productId, productName, minQuantity, currentBotPriceListName, newBotPriceListName }], skippedProducts: { skip: [{ productId, productName, botPriceListName }], overwrite: [...] } }"
+ *       400:
+ *         description: VALIDATION_ERROR o PRICE_LIST_NOT_FOUND (alguna lista inactiva o borrada)
+ *       401:
+ *         description: Sin sesión
+ *       403:
+ *         description: Rol sin permiso (solo admin y owner)
+ */
+bulkRouter.post(
+  '/bot-bulk-preview',
+  authMiddleware,
+  requireRole(['admin', 'owner']),
+  validate(botBulkPreviewSchema),
+  controller.botBulkPreview
+);
+
+/**
+ * @swagger
+ * /api/products/price-tiers/bot-bulk-confirm:
+ *   post:
+ *     summary: Asigna en masa las listas del bot (recalcula todo en el servidor, en una transacción)
+ *     tags: [Products]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [mappings, filter, conflictResolution]
+ *             properties:
+ *               mappings:
+ *                 type: array
+ *                 minItems: 1
+ *                 description: Lista web -> lista del bot. Sin lista web repetida; dos filas pueden ir a la misma lista del bot
+ *                 items:
+ *                   type: object
+ *                   required: [webPriceListId, botPriceListId]
+ *                   properties:
+ *                     webPriceListId: { type: string, format: uuid }
+ *                     botPriceListId: { type: string, format: uuid }
+ *               filter:
+ *                 type: object
+ *                 description: Uno de all, categoryId o brandId
+ *                 properties:
+ *                   all: { type: boolean }
+ *                   categoryId: { type: string, format: uuid }
+ *                   brandId: { type: string, format: uuid }
+ *               conflictResolution: { type: string, enum: [skip, overwrite] }
+ *     responses:
+ *       200:
+ *         description: "{ assigned, omitted, skippedProducts: [{ productId, productName, botPriceListName }] } — nunca crea presentaciones ni cambia la lista web"
+ *       400:
+ *         description: VALIDATION_ERROR o PRICE_LIST_NOT_FOUND (alguna lista inactiva o borrada)
+ *       401:
+ *         description: Sin sesión
+ *       403:
+ *         description: Rol sin permiso (solo admin y owner)
+ */
+bulkRouter.post(
+  '/bot-bulk-confirm',
+  authMiddleware,
+  requireRole(['admin', 'owner']),
+  validate(botBulkConfirmSchema),
+  controller.botBulkConfirm
 );
 
 export { bulkRouter };

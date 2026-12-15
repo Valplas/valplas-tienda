@@ -68,3 +68,26 @@ export const bulkConfirmSchema = z.object({
   filter: filterSchema,
   conflictResolution: z.enum(['skip', 'overwrite'])
 });
+
+const botMappingsSchema = z
+  .array(
+    z.object({
+      webPriceListId: z.string().uuid('webPriceListId debe ser un UUID válido'),
+      botPriceListId: z.string().uuid('botPriceListId debe ser un UUID válido')
+    })
+  )
+  .min(1, 'Debe especificar al menos una fila')
+  .refine((rows) => new Set(rows.map((r) => r.webPriceListId)).size === rows.length, {
+    message: 'No puede haber dos filas con la misma lista web'
+  });
+
+export const botBulkPreviewSchema = z.object({
+  mappings: botMappingsSchema,
+  filter: filterSchema
+});
+
+export const botBulkConfirmSchema = z.object({
+  mappings: botMappingsSchema,
+  filter: filterSchema,
+  conflictResolution: z.enum(['skip', 'overwrite'])
+});

@@ -2,13 +2,19 @@ import { AppError } from '../../../shared/middleware/error.middleware.js';
 import type { PoolClient } from 'pg';
 import { query, transaction } from '../../../infrastructure/database/client.js';
 import * as repository from './price-tier.repository.js';
+import { planBotAssignment, type BotAssignPlan } from './bot-bulk-plan.js';
 import type {
   ProductPriceTier,
   ProductPriceTierInput,
   BulkPreviewRequest,
   BulkPreviewResult,
   BulkConfirmRequest,
-  BulkConfirmResult
+  BulkConfirmResult,
+  BotBulkPreviewRequest,
+  BotBulkPreviewResult,
+  BotBulkConfirmRequest,
+  BotBulkConfirmResult,
+  BotBulkSkippedProduct
 } from './price-tier.types.js';
 
 export async function getTiersByProduct(productId: string): Promise<ProductPriceTier[]> {
@@ -90,6 +96,72 @@ export async function bulkConfirm(req: BulkConfirmRequest): Promise<BulkConfirmR
   return repository.bulkConfirm(req.tiers, req.filter, req.conflictResolution);
 }
 
+export async function botBulkPreview(req: BotBulkPreviewRequest): Promise<BotBulkPreviewResult> {
+  assertFilterValid(req.filter);
+  await assertMappingListsExist(req);
+
+  const rows = await repository.findTiersForBotAssignment(req.filter);
+  const mappings = toMappingMap(req);
+  const skipPlan = planBotAssignment(rows, mappings, 'skip');
+  const overwritePlan = planBotAssignment(rows, mappings, 'overwrite');
+
+  // Un conflicto puede existir solo en una de las dos opciones (el choque depende de la resolución)
+  const conflictByTier = new Map<string, BotAssignPlan['conflicts'][number]>();
+  for (const c of [...overwritePlan.conflicts, ...skipPlan.conflicts]) {
+    if (!conflictByTier.has(c.row.tierId)) conflictByTier.set(c.row.tierId, c);
+  }
+  const conflicts = [...conflictByTier.values()];
+
+  const names = await repository.findPriceListNames([
+    ...new Set([
+      ...conflicts
+        .flatMap((c) => [c.row.botPriceListId, c.newBotPriceListId])
+        .filter((id): id is string => id !== null),
+      ...skipPlan.skippedProducts.map((s) => s.botPriceListId),
+      ...overwritePlan.skippedProducts.map((s) => s.botPriceListId)
+    ])
+  ]);
+
+  return {
+    toAssign: skipPlan.updates.length,
+    conflicts: conflicts.map((c) => ({
+      productId: c.row.productId,
+      productName: c.row.productName,
+      minQuantity: c.row.minQuantity,
+      currentBotPriceListName: names.get(c.row.botPriceListId ?? '') ?? c.row.botPriceListId ?? '',
+      newBotPriceListName: names.get(c.newBotPriceListId) ?? c.newBotPriceListId
+    })),
+    skippedProducts: {
+      skip: toSkippedProducts(skipPlan, names),
+      overwrite: toSkippedProducts(overwritePlan, names)
+    }
+  };
+}
+
+export async function botBulkConfirm(req: BotBulkConfirmRequest): Promise<BotBulkConfirmResult> {
+  assertFilterValid(req.filter);
+  await assertMappingListsExist(req);
+  const mappings = toMappingMap(req);
+
+  const plan = await transaction(async (client) => {
+    // Primero los productos y después los tiers: mismo orden que el PUT por producto
+    await repository.lockFilteredProducts(client, req.filter);
+    const rows = await repository.findTiersForBotAssignment(req.filter, client);
+    const result = planBotAssignment(rows, mappings, req.conflictResolution);
+    await repository.applyBotAssignments(client, result.updates);
+    return result;
+  });
+
+  const names = await repository.findPriceListNames([
+    ...new Set(plan.skippedProducts.map((s) => s.botPriceListId))
+  ]);
+  return {
+    assigned: plan.updates.length,
+    omitted: plan.omitted,
+    skippedProducts: toSkippedProducts(plan, names)
+  };
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 async function assertProductExists(productId: string): Promise<void> {
@@ -160,4 +232,23 @@ function assertFilterValid(filter: BulkPreviewRequest['filter']): void {
       400
     );
   }
+}
+
+async function assertMappingListsExist(req: BotBulkPreviewRequest): Promise<void> {
+  await assertPriceListsExist(req.mappings.flatMap((m) => [m.webPriceListId, m.botPriceListId]));
+}
+
+function toMappingMap(req: BotBulkPreviewRequest): Map<string, string> {
+  return new Map(req.mappings.map((m) => [m.webPriceListId, m.botPriceListId]));
+}
+
+function toSkippedProducts(
+  plan: BotAssignPlan,
+  names: Map<string, string>
+): BotBulkSkippedProduct[] {
+  return plan.skippedProducts.map((s) => ({
+    productId: s.productId,
+    productName: s.productName,
+    botPriceListName: names.get(s.botPriceListId) ?? s.botPriceListId
+  }));
 }

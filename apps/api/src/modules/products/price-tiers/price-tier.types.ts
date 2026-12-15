@@ -62,3 +62,43 @@ export interface BulkConfirmResult {
   assigned: number;
   skipped: number;
 }
+
+export interface BotBulkMapping {
+  webPriceListId: string;
+  botPriceListId: string;
+}
+
+export interface BotBulkPreviewRequest {
+  mappings: BotBulkMapping[];
+  filter: BulkAssignFilter;
+}
+
+export interface BotBulkConfirmRequest extends BotBulkPreviewRequest {
+  conflictResolution: 'skip' | 'overwrite';
+}
+
+export interface BotBulkSkippedProduct {
+  productId: string;
+  productName: string;
+  botPriceListName: string;
+}
+
+export interface BotBulkConflict {
+  productId: string;
+  productName: string;
+  minQuantity: number;
+  currentBotPriceListName: string;
+  newBotPriceListName: string;
+}
+
+export interface BotBulkPreviewResult {
+  toAssign: number;
+  conflicts: BotBulkConflict[];
+  skippedProducts: { skip: BotBulkSkippedProduct[]; overwrite: BotBulkSkippedProduct[] };
+}
+
+export interface BotBulkConfirmResult {
+  assigned: number;
+  omitted: number;
+  skippedProducts: BotBulkSkippedProduct[];
+}

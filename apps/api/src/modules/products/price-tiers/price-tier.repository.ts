@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { query } from '../../../infrastructure/database/client.js';
 import { emptyToNull } from '../product.repository.js';
+import type { BotAssignTierRow } from './bot-bulk-plan.js';
 import type {
   ProductPriceTier,
   ProductPriceTierInput,
@@ -277,25 +278,105 @@ export async function bulkConfirm(
   return { assigned, skipped };
 }
 
-async function getFilteredProducts(
-  filter: BulkAssignFilter
-): Promise<{ id: string; name: string }[]> {
-  let whereClause = 'WHERE p.is_active = true AND p.deleted_at IS NULL';
+function buildProductFilter(filter: BulkAssignFilter): { where: string; params: string[] } {
+  let where = 'WHERE p.is_active = true AND p.deleted_at IS NULL';
   const params: string[] = [];
 
   if (filter.categoryId) {
     params.push(filter.categoryId);
-    whereClause += ` AND p.category_id = $${params.length}`;
+    where += ` AND p.category_id = $${params.length}`;
   } else if (filter.brandId) {
     params.push(filter.brandId);
-    whereClause += ` AND p.brand_id = $${params.length}`;
+    where += ` AND p.brand_id = $${params.length}`;
   }
   // filter.all = true: no additional WHERE clause
 
+  return { where, params };
+}
+
+async function getFilteredProducts(
+  filter: BulkAssignFilter
+): Promise<{ id: string; name: string }[]> {
+  const { where, params } = buildProductFilter(filter);
   const result = await query<{ id: string; name: string }>(
-    `SELECT p.id, p.name FROM products p ${whereClause} ORDER BY p.name ASC`,
+    `SELECT p.id, p.name FROM products p ${where} ORDER BY p.name ASC`,
     params
   );
 
   return result.rows;
+}
+
+/**
+ * Bloquea las filas de los productos del filtro, en orden de id. Mismo orden producto -> tiers que
+ * el PUT por producto (sin deadlocks), y la lectura posterior de tiers ve los datos ya confirmados.
+ */
+export async function lockFilteredProducts(
+  client: PoolClient,
+  filter: BulkAssignFilter
+): Promise<void> {
+  const { where, params } = buildProductFilter(filter);
+  await client.query(
+    `SELECT p.id FROM products p ${where} ORDER BY p.id FOR NO KEY UPDATE`,
+    params
+  );
+}
+
+/**
+ * Todas las presentaciones (cualquier is_active) de los productos activos del filtro. Con `client`
+ * bloquea las filas de tiers (FOR UPDATE OF ppt) hasta el fin de la transacción.
+ */
+export async function findTiersForBotAssignment(
+  filter: BulkAssignFilter,
+  client?: PoolClient
+): Promise<BotAssignTierRow[]> {
+  const { where, params } = buildProductFilter(filter);
+  const sql = `SELECT ppt.id AS tier_id, ppt.product_id, p.name AS product_name, ppt.min_quantity,
+            ppt.price_list_id, ppt.bot_price_list_id
+     FROM product_price_tiers ppt
+     JOIN products p ON p.id = ppt.product_id
+     ${where}
+     ORDER BY p.name ASC, p.id ASC, ppt.min_quantity ASC
+     ${client ? 'FOR UPDATE OF ppt' : ''}`;
+  type Raw = {
+    tier_id: string;
+    product_id: string;
+    product_name: string;
+    min_quantity: number;
+    price_list_id: string;
+    bot_price_list_id: string | null;
+  };
+  const result = client ? await client.query<Raw>(sql, params) : await query<Raw>(sql, params);
+  return result.rows.map((r) => ({
+    tierId: r.tier_id,
+    productId: r.product_id,
+    productName: r.product_name,
+    minQuantity: Number(r.min_quantity),
+    priceListId: r.price_list_id,
+    botPriceListId: r.bot_price_list_id
+  }));
+}
+
+/** Nombres de listas de precios (cualquier estado) por id. */
+export async function findPriceListNames(ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const result = await query<{ id: string; name: string }>(
+    'SELECT id, name FROM price_lists WHERE id = ANY($1::uuid[])',
+    [ids]
+  );
+  return new Map(result.rows.map((r) => [r.id, r.name]));
+}
+
+/** Un solo UPDATE para todas las presentaciones; la unicidad diferible permite intercambios. */
+export async function applyBotAssignments(
+  client: PoolClient,
+  updates: Array<{ tierId: string; botPriceListId: string }>
+): Promise<void> {
+  if (updates.length === 0) return;
+  await client.query(
+    `UPDATE product_price_tiers ppt
+     SET bot_price_list_id = u.bot_price_list_id, updated_at = NOW()
+     FROM unnest($1::uuid[], $2::uuid[]) AS u(tier_id, bot_price_list_id)
+     WHERE ppt.id = u.tier_id`,
+    [updates.map((u) => u.tierId), updates.map((u) => u.botPriceListId)]
+  );
 }

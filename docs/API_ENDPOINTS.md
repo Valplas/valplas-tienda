@@ -79,6 +79,28 @@ updatedAt }`. "Activa" = `is_active` y sin borrar; `unitPrice` / `botUnitPrice` 
   aplica a `POST /products/price-tiers/bulk-preview` y `bulk-confirm`. Motivo: el precio se busca por
   (producto, lista) y con listas repetidas la línea podría resolverse a otro bulto.
 
+### Asignación masiva de listas del bot (admin)
+
+- `POST /products/price-tiers/bot-bulk-preview` y `POST /products/price-tiers/bot-bulk-confirm` (solo
+  admin/owner; sin sesión 401). Body en camelCase:
+  `{ mappings: [{ webPriceListId, botPriceListId }], filter: { all | categoryId | brandId }, conflictResolution? }`
+  (`conflictResolution: 'skip' | 'overwrite'` solo en confirm). `mappings`: mínimo 1, UUIDs, sin
+  `webPriceListId` repetido (`400 VALIDATION_ERROR`, "No puede haber dos filas con la misma lista web"); dos
+  filas sí pueden ir a la misma lista del bot. Todas las listas deben estar activas
+  (`400 PRICE_LIST_NOT_FOUND`).
+- Por cada presentación cuya lista web tiene fila: sin lista del bot se asigna; con otra distinta es un
+  **conflicto** (`overwrite` asigna, `skip` no cambia y suma a `omitted`); si el destino ya es la actual no
+  hace nada. Nunca crea presentaciones ni cambia `priceListId`.
+- **Choque:** si el resultado dejaría una lista del bot repetida dentro de un producto, ese producto se
+  saltea entero (también con `overwrite`) y se informa en `skippedProducts`.
+- Preview (no escribe): `{ toAssign, conflicts: [{ productId, productName, minQuantity,
+currentBotPriceListName, newBotPriceListName }], skippedProducts: { skip: [...], overwrite: [...] } }`,
+  con `skippedProducts[i] = { productId, productName, botPriceListName }`. `toAssign` es la cantidad de
+  presentaciones que se asignan con `skip`.
+- Confirm: `{ assigned, omitted, skippedProducts }`. Recalcula todo en el servidor, en una transacción, con
+  los productos y presentaciones bloqueados, y un solo `UPDATE` (el intercambio de listas entre
+  presentaciones es válido).
+
 ## 📂 Categories
 
 | Method | Endpoint                        | Auth | Roles        | Description                  |
