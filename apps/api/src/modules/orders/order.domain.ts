@@ -203,10 +203,12 @@ export async function createOrder(
   }
 
   // Validate items and calculate totals (batch, sin N+1). El primer problema corta el pedido.
+  // El canal de precio lo define el canal de venta; el llamador no lo elige
+  const priceChannel = priceChannelForSalesChannel(options.channel ?? 'web');
   const { lines, subtotal, problems } = await priceOrderItems(data.items, {
-    requireTier: options.requireTier,
-    // El canal de precio lo define el canal de venta; el llamador no lo elige
-    priceChannel: priceChannelForSalesChannel(options.channel ?? 'web')
+    // En el canal bot nunca se vende al costo: exige tier sin depender del llamador
+    requireTier: options.requireTier || priceChannel === 'bot',
+    priceChannel
   });
   if (problems.length > 0) {
     throw pricingProblemToError(problems[0]);

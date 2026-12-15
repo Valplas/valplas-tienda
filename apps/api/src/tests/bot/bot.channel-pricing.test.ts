@@ -162,6 +162,21 @@ describe('bot: precios por canal', () => {
     ).rejects.toMatchObject({ code: 'PRICE_TIER_NOT_FOUND' });
   });
 
+  it('createOrder con canal whatsapp sin requireTier igual exige tier del bot', async () => {
+    await expect(
+      orderDomain.createOrder(
+        customerId,
+        {
+          shipping_address_id: addressId,
+          shipping_carrier_id: carrierId,
+          payment_method: 'mercadopago',
+          items: [{ product_id: p3.id, price_list_id: A, quantity: 1 }]
+        },
+        { channel: 'whatsapp' }
+      )
+    ).rejects.toMatchObject({ code: 'PRICE_TIER_NOT_FOUND' });
+  });
+
   it('el checkout web del mismo producto cobra la lista web', async () => {
     const { order } = await orderDomain.createOrder(customerId, {
       shipping_address_id: addressId,

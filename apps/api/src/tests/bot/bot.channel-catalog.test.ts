@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as botDomain from '../../modules/bot/bot.domain.js';
 import * as catalogRepository from '../../modules/catalog/catalog.repository.js';
-import type { CatalogProductsQuery } from '../../modules/catalog/catalog.validators.js';
+import type { CatalogProductsQuery } from '../../modules/bot/bot.validators.js';
 import { createTestPriceList, createTestProduct, type TestCatalogProduct } from '../helpers.js';
 
 let A: string; // web 30%
