@@ -49,6 +49,15 @@ describe('quoteShipping', () => {
     expect(googleMapsFake.calls.route).toBe(0);
   });
 
+  it('transportista del canal inactivo o borrado → SHIPPING_NOT_CONFIGURED', async () => {
+    await configureBot();
+    shippingSettingsFake.setChannel('bot', { carrier_active: false });
+    const result = await quote(await newAddress(), 14400);
+    expect(result.option).toBeNull();
+    expect(result.error?.code).toBe('SHIPPING_NOT_CONFIGURED');
+    expect(googleMapsFake.calls.route).toBe(0);
+  });
+
   it('cotiza por distancia de ruta', async () => {
     const carrierId = await configureBot();
     googleMapsFake.setDistance(18040);

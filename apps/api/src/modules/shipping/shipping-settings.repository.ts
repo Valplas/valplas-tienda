@@ -1,4 +1,5 @@
 import type { PoolClient, QueryResultRow } from 'pg';
+import { logger } from '../../infrastructure/logger/index.js';
 import { query } from '../../infrastructure/database/client.js';
 import type { FreeShippingBand } from './distance-pricing.js';
 import type {
@@ -13,6 +14,7 @@ interface ChannelRow extends QueryResultRow {
   is_active: boolean;
   carrier_id: string | null;
   carrier_name: string | null;
+  carrier_active: boolean;
   price_per_km: string | null;
   max_distance_km: string | null;
   free_shipping_bands: Array<{ max_km: number | string; min_amount: number | string }> | null;
@@ -22,7 +24,8 @@ interface ChannelRow extends QueryResultRow {
 }
 
 const SELECT_CHANNEL = `
-  SELECT s.channel, s.is_active, s.carrier_id, c.name AS carrier_name, s.price_per_km,
+  SELECT s.channel, s.is_active, s.carrier_id, c.name AS carrier_name,
+         (c.id IS NOT NULL AND c.is_active AND c.deleted_at IS NULL) AS carrier_active, s.price_per_km,
          s.max_distance_km, s.free_shipping_bands, s.estimated_days_min, s.estimated_days_max,
          s.updated_at
   FROM shipping_channel_settings s
@@ -45,6 +48,7 @@ function mapChannel(row: ChannelRow): ChannelShippingSettings {
     is_active: row.is_active,
     carrier_id: row.carrier_id,
     carrier_name: row.carrier_name,
+    carrier_active: row.carrier_active,
     price_per_km: toNumberOrNull(row.price_per_km),
     max_distance_km: toNumberOrNull(row.max_distance_km),
     free_shipping_bands: bands,
@@ -54,13 +58,32 @@ function mapChannel(row: ChannelRow): ChannelShippingSettings {
   };
 }
 
+function inactiveDefault(channel: ShippingChannel): ChannelShippingSettings {
+  return {
+    channel,
+    is_active: false,
+    carrier_id: null,
+    carrier_name: null,
+    carrier_active: false,
+    price_per_km: null,
+    max_distance_km: null,
+    free_shipping_bands: [],
+    estimated_days_min: null,
+    estimated_days_max: null,
+    updated_at: new Date()
+  };
+}
+
 export async function findChannelSettings(
   channel: ShippingChannel,
   db?: PoolClient
 ): Promise<ChannelShippingSettings> {
   const result = await run<ChannelRow>(`${SELECT_CHANNEL} WHERE s.channel = $1`, [channel], db);
-  if (!result.rows[0])
-    throw new Error(`Falta la fila de shipping_channel_settings para ${channel}`);
+  if (!result.rows[0]) {
+    // Fila faltante (p. ej. copia completa de prod sin la migración 062): envío inactivo, sin 500
+    logger.warn(`Falta la fila de shipping_channel_settings para ${channel}: se usa inactivo`);
+    return inactiveDefault(channel);
+  }
   return mapChannel(result.rows[0]);
 }
 
@@ -76,11 +99,16 @@ export async function updateChannelSettings(
   db?: PoolClient
 ): Promise<ChannelShippingSettings> {
   await run(
-    `UPDATE shipping_channel_settings
-     SET is_active = $2, carrier_id = $3, price_per_km = $4, max_distance_km = $5,
-         free_shipping_bands = $6::jsonb, estimated_days_min = $7, estimated_days_max = $8,
-         updated_by = $9
-     WHERE channel = $1`,
+    `INSERT INTO shipping_channel_settings
+       (channel, is_active, carrier_id, price_per_km, max_distance_km, free_shipping_bands,
+        estimated_days_min, estimated_days_max, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+     ON CONFLICT (channel) DO UPDATE
+     SET is_active = EXCLUDED.is_active, carrier_id = EXCLUDED.carrier_id,
+         price_per_km = EXCLUDED.price_per_km, max_distance_km = EXCLUDED.max_distance_km,
+         free_shipping_bands = EXCLUDED.free_shipping_bands,
+         estimated_days_min = EXCLUDED.estimated_days_min,
+         estimated_days_max = EXCLUDED.estimated_days_max, updated_by = EXCLUDED.updated_by`,
     [
       channel,
       input.is_active,

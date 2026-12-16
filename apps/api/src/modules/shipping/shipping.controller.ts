@@ -113,7 +113,10 @@ export async function updateChannelSettings(req: Request, res: Response, next: N
         carrier_id: body.carrier_id,
         price_per_km: body.price_per_km,
         max_distance_km: body.max_distance_km,
-        free_shipping_bands: body.free_shipping_bands,
+        free_shipping_bands: (body.free_shipping_bands ?? []).map((band) => ({
+          max_km: band.max_km,
+          min_amount: band.min_amount
+        })),
         estimated_days_min: body.estimated_days_min,
         estimated_days_max: body.estimated_days_max
       },

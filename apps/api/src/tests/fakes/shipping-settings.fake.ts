@@ -14,6 +14,7 @@ function emptyChannel(channel: ShippingChannel): ChannelShippingSettings {
     is_active: false,
     carrier_id: null,
     carrier_name: null,
+    carrier_active: false,
     price_per_km: null,
     max_distance_km: null,
     free_shipping_bands: [],
@@ -39,7 +40,10 @@ export const shippingSettingsFake = {
     shippingSettingsFake.calls.findDepot = 0;
   },
   setChannel(channel: ShippingChannel, patch: Partial<ChannelShippingSettings>): void {
-    channels[channel] = { ...channels[channel], ...patch };
+    const next = { ...channels[channel], ...patch };
+    // Con transportista asignado se asume usable salvo que el test diga lo contrario
+    if (patch.carrier_active === undefined && patch.carrier_id) next.carrier_active = true;
+    channels[channel] = next;
   },
   setDepot(next: ShippingDepot): void {
     depot = { ...next };
@@ -66,6 +70,7 @@ export async function updateChannelSettings(
     ...channels[channel],
     ...input,
     carrier_name: input.carrier_id ? (channels[channel].carrier_name ?? 'vitest carrier') : null,
+    carrier_active: !!input.carrier_id,
     updated_at: new Date()
   };
   return { ...channels[channel] };

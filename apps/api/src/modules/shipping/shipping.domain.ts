@@ -1,6 +1,7 @@
 // apps/api/src/modules/shipping/shipping.domain.ts
 
 import * as shippingRepository from './shipping.repository.js';
+import * as settingsRepository from './shipping-settings.repository.js';
 import * as addressRepository from '../addresses/address.repository.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
@@ -36,6 +37,17 @@ export async function createCarrier(data: CreateShippingCarrierInput): Promise<S
   return shippingRepository.createCarrier(data);
 }
 
+async function assertCarrierNotInUse(id: string): Promise<void> {
+  const channels = await settingsRepository.findAllChannelSettings();
+  if (channels.some((channel) => channel.carrier_id === id)) {
+    throw new AppError(
+      'CARRIER_IN_USE',
+      'El transportista está asignado a un canal de envío. Cambialo en Envíos antes de desactivarlo.',
+      400
+    );
+  }
+}
+
 export async function updateCarrier(
   id: string,
   data: UpdateShippingCarrierInput
@@ -48,6 +60,7 @@ export async function updateCarrier(
     }
   }
 
+  if (data.is_active === false) await assertCarrierNotInUse(id);
   const carrier = await shippingRepository.updateCarrier(id, data);
   if (!carrier) {
     throw new Error('Transportista no encontrado');
@@ -56,6 +69,7 @@ export async function updateCarrier(
 }
 
 export async function deleteCarrier(id: string): Promise<void> {
+  await assertCarrierNotInUse(id);
   const deleted = await shippingRepository.deleteCarrier(id);
   if (!deleted) {
     throw new Error('Transportista no encontrado');

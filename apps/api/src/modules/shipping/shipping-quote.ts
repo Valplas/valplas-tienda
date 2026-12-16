@@ -54,7 +54,10 @@ export function isConfigured(
   settings: ChannelShippingSettings
 ): settings is ConfiguredChannelSettings {
   return (
-    !!settings.carrier_id && settings.price_per_km !== null && settings.max_distance_km !== null
+    !!settings.carrier_id &&
+    settings.carrier_active &&
+    settings.price_per_km !== null &&
+    settings.max_distance_km !== null
   );
 }
 

@@ -8,6 +8,8 @@ export interface ChannelShippingSettings {
   is_active: boolean;
   carrier_id: string | null;
   carrier_name: string | null;
+  /** El transportista asignado existe, está activo y no fue borrado (false si no hay). */
+  carrier_active: boolean;
   price_per_km: number | null;
   max_distance_km: number | null;
   free_shipping_bands: FreeShippingBand[];
@@ -18,7 +20,7 @@ export interface ChannelShippingSettings {
 
 export type ChannelShippingSettingsInput = Omit<
   ChannelShippingSettings,
-  'channel' | 'carrier_name' | 'updated_at'
+  'channel' | 'carrier_name' | 'carrier_active' | 'updated_at'
 >;
 
 export interface ShippingDepot {

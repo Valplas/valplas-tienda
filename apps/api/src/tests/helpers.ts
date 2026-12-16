@@ -105,6 +105,7 @@ export async function createTestShipping(price = 1500): Promise<TestShipping> {
       is_active: true,
       carrier_id: carrierId,
       carrier_name: `vitest-carrier-${suffix}`,
+      carrier_active: true,
       price_per_km: price,
       max_distance_km: 300,
       free_shipping_bands: [],

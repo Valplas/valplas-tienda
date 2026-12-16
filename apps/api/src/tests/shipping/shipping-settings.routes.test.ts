@@ -192,6 +192,22 @@ describe('PUT /settings/channels/:channel', () => {
     expect(await settingsFake.findChannelSettings('web')).toEqual(before);
   });
 
+  it('las claves extra de los tramos no se persisten', async () => {
+    const { carrierId } = await createTestShipping(1500);
+    const res = await call(
+      'PUT',
+      '/settings/channels/web',
+      adminToken(),
+      validBody(carrierId, {
+        free_shipping_bands: [{ max_km: 20, min_amount: 50000, evil: 'x', extra: { a: 1 } }]
+      })
+    );
+    expect(res.status).toBe(200);
+    expect((await settingsFake.findChannelSettings('web')).free_shipping_bands).toEqual([
+      { max_km: 20, min_amount: 50000 }
+    ]);
+  });
+
   it('inactivo sin configuración es válido', async () => {
     const res = await call('PUT', '/settings/channels/web', adminToken(), {
       is_active: false,
@@ -373,5 +389,47 @@ describe('POST /settings/simulate', () => {
     });
     expect(res.status).toBe(400);
     expect(res.json.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('transportista asignado a un canal', () => {
+  const MESSAGE =
+    'El transportista está asignado a un canal de envío. Cambialo en Envíos antes de desactivarlo.';
+
+  it('desactivarlo → 400 CARRIER_IN_USE y sigue activo', async () => {
+    const { carrierId } = await createTestShipping(1500);
+    const res = await call('PATCH', `/admin/carriers/${carrierId}`, adminToken(), {
+      is_active: false
+    });
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe('CARRIER_IN_USE');
+    expect(res.json.error.message).toBe(MESSAGE);
+    const row = await query<{ is_active: boolean }>(
+      'SELECT is_active FROM shipping_carriers WHERE id = $1',
+      [carrierId]
+    );
+    expect(row.rows[0].is_active).toBe(true);
+  });
+
+  it('borrarlo → 400 CARRIER_IN_USE y no se borra', async () => {
+    const { carrierId } = await createTestShipping(1500);
+    const res = await call('DELETE', `/admin/carriers/${carrierId}`, adminToken());
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe('CARRIER_IN_USE');
+    const row = await query<{ deleted_at: Date | null }>(
+      'SELECT deleted_at FROM shipping_carriers WHERE id = $1',
+      [carrierId]
+    );
+    expect(row.rows[0].deleted_at).toBeNull();
+  });
+
+  it('un transportista sin asignar se desactiva', async () => {
+    const { carrierId } = await createTestShipping(1500);
+    shippingSettingsFake.setChannel('web', { carrier_id: null, is_active: false });
+    shippingSettingsFake.setChannel('bot', { carrier_id: null, is_active: false });
+    const res = await call('PATCH', `/admin/carriers/${carrierId}`, adminToken(), {
+      is_active: false
+    });
+    expect(res.status).toBe(200);
   });
 });

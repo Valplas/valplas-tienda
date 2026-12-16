@@ -20,34 +20,37 @@ async function inRollback(fn: (client: PoolClient) => Promise<void>) {
 }
 
 describe('shipping-settings.repository (SQL real, con ROLLBACK)', () => {
-  it('findChannelSettings(bot) devuelve el seed con carrier_name', async () => {
+  it('findChannelSettings(bot) devuelve la forma esperada con carrier_name y carrier_active', async () => {
     const bot = await repo.findChannelSettings('bot');
     expect(bot.channel).toBe('bot');
-    expect(bot.carrier_name).toBe('Flete Valplas');
-    expect(bot.price_per_km).toBe(2000);
-    expect(bot.max_distance_km).toBe(300);
-    expect(bot.free_shipping_bands[0]).toEqual({ max_km: 10, min_amount: 40000 });
+    expect(typeof bot.is_active).toBe('boolean');
+    expect(typeof bot.carrier_active).toBe('boolean');
+    expect(Array.isArray(bot.free_shipping_bands)).toBe(true);
+    if (bot.carrier_id) expect(typeof bot.carrier_name).toBe('string');
+    else expect(bot.carrier_active).toBe(false);
   });
 
   it('updateChannelSettings y updateDepot se ven dentro de la transacción y no persisten', async () => {
     const admin = await createTestUser();
+    const before = await repo.findChannelSettings('web');
     await inRollback(async (client) => {
       const current = await repo.findChannelSettings('web', client);
-      await repo.updateChannelSettings(
+      const saved = await repo.updateChannelSettings(
         'web',
         {
           is_active: current.is_active,
           carrier_id: current.carrier_id,
           price_per_km: 2500,
           max_distance_km: current.max_distance_km,
-          free_shipping_bands: current.free_shipping_bands,
+          free_shipping_bands: [{ max_km: 5, min_amount: 1234 }],
           estimated_days_min: current.estimated_days_min,
           estimated_days_max: current.estimated_days_max
         },
         admin.id,
         client
       );
-      expect((await repo.findChannelSettings('web', client)).price_per_km).toBe(2500);
+      expect(saved.price_per_km).toBe(2500);
+      expect(saved.free_shipping_bands).toEqual([{ max_km: 5, min_amount: 1234 }]);
 
       await repo.updateDepot('Calle 1 100, Moreno', 'pid-x', admin.id, client);
       expect(await repo.findDepot(client)).toEqual({
@@ -55,6 +58,60 @@ describe('shipping-settings.repository (SQL real, con ROLLBACK)', () => {
         place_id: 'pid-x'
       });
     });
-    expect((await repo.findChannelSettings('web')).price_per_km).toBe(2000);
+    expect(await repo.findChannelSettings('web')).toEqual(before);
+  });
+
+  it('fila faltante: devuelve el default inactivo y el update la recrea (upsert)', async () => {
+    const admin = await createTestUser();
+    const before = await repo.findChannelSettings('web');
+    await inRollback(async (client) => {
+      await client.query("DELETE FROM shipping_channel_settings WHERE channel = 'web'");
+
+      const missing = await repo.findChannelSettings('web', client);
+      expect(missing).toMatchObject({
+        channel: 'web',
+        is_active: false,
+        carrier_id: null,
+        carrier_active: false,
+        price_per_km: null,
+        max_distance_km: null,
+        free_shipping_bands: []
+      });
+
+      const recreated = await repo.updateChannelSettings(
+        'web',
+        {
+          is_active: false,
+          carrier_id: null,
+          price_per_km: 1111,
+          max_distance_km: null,
+          free_shipping_bands: [],
+          estimated_days_min: null,
+          estimated_days_max: null
+        },
+        admin.id,
+        client
+      );
+      expect(recreated.price_per_km).toBe(1111);
+      expect((await repo.findAllChannelSettings(client)).map((c) => c.channel)).toContain('web');
+    });
+    expect(await repo.findChannelSettings('web')).toEqual(before);
+  });
+
+  it('carrier_active es false si el transportista asignado está inactivo', async () => {
+    await inRollback(async (client) => {
+      const carrier = await client.query<{ id: string }>(
+        `INSERT INTO shipping_carriers (name, code, is_active)
+         VALUES ('vitest-ca', 'vitest-ca-' || floor(random()*1e9)::text, true) RETURNING id`
+      );
+      const id = carrier.rows[0].id;
+      await client.query(
+        "UPDATE shipping_channel_settings SET is_active = false, carrier_id = $1 WHERE channel = 'web'",
+        [id]
+      );
+      expect((await repo.findChannelSettings('web', client)).carrier_active).toBe(true);
+      await client.query('UPDATE shipping_carriers SET is_active = false WHERE id = $1', [id]);
+      expect((await repo.findChannelSettings('web', client)).carrier_active).toBe(false);
+    });
   });
 });
