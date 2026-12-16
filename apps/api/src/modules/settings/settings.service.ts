@@ -31,6 +31,7 @@ export interface StoreInfo {
   contact_phone: string | null;
   contact_email: string | null;
   additional_info: string | null;
+  shipping_policy: string | null;
   updated_at: Date;
 }
 
@@ -61,6 +62,7 @@ function toStoreInfo(row: settingsRepository.StoreInfoRow): StoreInfo {
     contact_phone: row.contact_phone,
     contact_email: row.contact_email,
     additional_info: row.additional_info,
+    shipping_policy: row.shipping_policy,
     updated_at: row.updated_at
   };
 }

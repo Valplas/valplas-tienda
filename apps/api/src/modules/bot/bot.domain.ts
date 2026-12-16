@@ -24,9 +24,10 @@ import * as orderDomain from '../orders/order.domain.js';
 import { priceOrderItems, pricingProblemToError } from '../orders/order-pricing.js';
 import { expandBotItems, findUnitsPlanMismatches } from './bot-units.js';
 import { createPaymentLinkForOrder } from '../orders/order-payment.js';
-import { getShippingQuote } from '../shipping/shipping.domain.js';
+import { quoteShipping } from '../shipping/shipping-quote.js';
 import type { Order, OrderWithDetails } from '../orders/order.types.js';
 import type { User } from '../users/user.types.js';
+import type { UserAddress } from '../addresses/address.types.js';
 import {
   toBotAddress,
   toBotCategory,
@@ -249,10 +250,11 @@ async function buildQuoteLines(
  */
 export async function quote(input: QuoteInput) {
   let postcode = input.postcode ?? null;
+  let address: UserAddress | null = null;
 
   if (input.shipping_address_id) {
     await requireCustomer(input.customer_id as string);
-    const address = await addressRepository.findAddressById(input.shipping_address_id);
+    address = await addressRepository.findAddressById(input.shipping_address_id);
     if (!address || address.user_id !== input.customer_id || !address.is_active) {
       throw new AppError('INVALID_SHIPPING_ADDRESS', 'Dirección de envío inválida', 400);
     }
@@ -272,26 +274,24 @@ export async function quote(input: QuoteInput) {
   ];
   const quoteLines = await buildQuoteLines(lines);
 
+  // Sin cobertura no es un error del request: el bot muestra los precios y avisa del envío
   let shipping = null;
-  if (postcode) {
-    try {
-      const options = await getShippingQuote({ postcode, cart_total: subtotal });
-      shipping = {
-        postcode,
-        options: options.map((option) => toBotShippingOption(option, subtotal)),
-        error: null
-      };
-    } catch (error) {
-      // Sin cobertura no es un error del request: el bot muestra los precios y avisa del envío
-      shipping = {
-        postcode,
-        options: [],
-        error: {
-          code: error instanceof AppError ? error.code : 'SHIPPING_UNAVAILABLE',
-          message: error instanceof Error ? error.message : 'No hay envíos disponibles'
-        }
-      };
-    }
+  if (address) {
+    const result = await quoteShipping({ channel: 'bot', address, subtotal });
+    shipping = {
+      postcode,
+      options: result.option ? [toBotShippingOption(result.option, subtotal)] : [],
+      error: result.error
+    };
+  } else if (postcode) {
+    shipping = {
+      postcode,
+      options: [],
+      error: {
+        code: 'ADDRESS_REQUIRED',
+        message: 'El envío se calcula con la dirección de entrega.'
+      }
+    };
   }
 
   // Una entrada por ítem recibido. Los ítems `units` repetidos de un producto se planifican

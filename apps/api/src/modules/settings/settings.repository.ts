@@ -54,6 +54,7 @@ export interface StoreInfoValues {
   contact_phone: string | null;
   contact_email: string | null;
   additional_info: string | null;
+  shipping_policy: string | null;
 }
 
 export interface StoreInfoRow extends StoreInfoValues {
@@ -63,7 +64,7 @@ export interface StoreInfoRow extends StoreInfoValues {
 const STORE_INFO_COLUMNS = `business_hours, delivery_days, delivery_zones, minimum_order,
   free_shipping_from, payment_methods, transfer_alias, transfer_cbu, transfer_holder,
   transfer_bank, pickup_address, price_list_url, contact_phone, contact_email,
-  additional_info, updated_at`;
+  additional_info, shipping_policy, updated_at`;
 
 export async function getStoreInfoRow(): Promise<StoreInfoRow> {
   const result = await query<StoreInfoRow>(
@@ -81,7 +82,8 @@ export async function updateStoreInfoRow(
        business_hours = $1, delivery_days = $2, delivery_zones = $3, minimum_order = $4,
        free_shipping_from = $5, payment_methods = $6, transfer_alias = $7, transfer_cbu = $8,
        transfer_holder = $9, transfer_bank = $10, pickup_address = $11, price_list_url = $12,
-       contact_phone = $13, contact_email = $14, additional_info = $15, updated_by = $16
+       contact_phone = $13, contact_email = $14, additional_info = $15, shipping_policy = $16,
+       updated_by = $17
      WHERE id = 1
      RETURNING ${STORE_INFO_COLUMNS}`,
     [
@@ -100,6 +102,7 @@ export async function updateStoreInfoRow(
       input.contact_phone,
       input.contact_email,
       input.additional_info,
+      input.shipping_policy,
       updatedBy
     ]
   );

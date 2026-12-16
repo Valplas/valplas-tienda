@@ -12,6 +12,8 @@ vi.mock('../../infrastructure/external/mercadopago.js', async (importOriginal) =
 }));
 
 import * as botDomain from '../../modules/bot/bot.domain.js';
+import { googleMapsFake } from '../fakes/google-maps.fake.js';
+import { shippingSettingsFake } from '../fakes/shipping-settings.fake.js';
 import { createOrderPreference } from '../../infrastructure/external/mercadopago.js';
 import { query } from '../../infrastructure/database/client.js';
 import {
@@ -96,7 +98,18 @@ describe('bot: cotización y órdenes', () => {
     });
   });
 
-  it('cotiza precio, stock y envío con la dirección del cliente', async () => {
+  it('cotiza precio, stock y envío por distancia con la dirección del cliente', async () => {
+    shippingSettingsFake.setChannel('bot', {
+      is_active: true,
+      carrier_id: carrierId,
+      carrier_name: 'Flete Bot',
+      price_per_km: 100,
+      max_distance_km: 300,
+      free_shipping_bands: [],
+      estimated_days_min: 1,
+      estimated_days_max: 1
+    });
+    googleMapsFake.setDistance(10_000);
     const result = await botDomain.quote({
       customer_id: customerId,
       shipping_address_id: addressId,
@@ -112,9 +125,19 @@ describe('bot: cotización y órdenes', () => {
       bundle_price: bundlePrice
     });
     expect(result.subtotal).toBeCloseTo(Math.trunc(bundlePrice * 3 * 100) / 100, 2);
-    const option = result.shipping?.options.find((o) => o.carrier_id === carrierId);
-    expect(option?.price).toBeCloseTo(SHIPPING_PRICE, 2);
-    expect(option?.total).toBeCloseTo(result.subtotal + SHIPPING_PRICE, 2);
+    expect(result.shipping?.error).toBeNull();
+    expect(result.shipping?.options).toHaveLength(1);
+    const option = result.shipping?.options[0];
+    expect(option).toMatchObject({
+      carrier_id: carrierId,
+      pricing_mode: 'per_km',
+      price_per_km: 100,
+      distance_km: 10,
+      free_shipping_from: null,
+      price: 1000,
+      estimated_days: '1'
+    });
+    expect(option?.total).toBeCloseTo(result.subtotal + 1000, 2);
   });
 
   it('informa por línea el stock insuficiente y una presentación inexistente', async () => {

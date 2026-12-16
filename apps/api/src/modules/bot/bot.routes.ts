@@ -77,7 +77,7 @@ router.get('/catalog/categories', botController.listCategories);
  *       - botApiKey: []
  *     responses:
  *       200:
- *         description: "{ businessHours, deliveryDays, deliveryZones, minimumOrder, freeShippingFrom, paymentMethods, transferDetails: { alias, cbu, holder, bank } | null, pickupAddress, priceListUrl, contactPhone, contactEmail, additionalInfo, updatedAt } — campo sin dato = null"
+ *         description: "{ businessHours, deliveryDays, deliveryZones, minimumOrder, freeShippingFrom, paymentMethods, transferDetails: { alias, cbu, holder, bank } | null, pickupAddress, priceListUrl, contactPhone, contactEmail, additionalInfo, shippingPolicy, updatedAt } — campo sin dato = null"
  *       401:
  *         description: INVALID_API_KEY
  */
@@ -315,7 +315,7 @@ router.get(
  *             properties:
  *               customer_id: { type: string, format: uuid }
  *               shipping_address_id: { type: string, format: uuid, description: Requiere customer_id }
- *               postcode: { type: string, description: Alternativa a shipping_address_id }
+ *               postcode: { type: string, description: "Sin shipping_address_id no alcanza para calcular: shipping.error = ADDRESS_REQUIRED" }
  *               items:
  *                 type: array
  *                 items:
@@ -335,6 +335,11 @@ router.get(
  *       200:
  *         description: |
  *           { items, requested, problems, subtotal, orderable, shipping: { postcode, options, error } | null }.
+ *           El envío es por distancia (canal bot) y solo se calcula con shipping_address_id:
+ *           options = 0 o 1 { carrierId, carrierName, pricingMode: per_km, pricePerKm, distanceKm,
+ *           freeShippingFrom (monto desde el que es gratis, null si no aplica), price, estimatedDays
+ *           ("1-3" | "2" | null), total }. error = { code, message } con SHIPPING_NOT_CONFIGURED,
+ *           ADDRESS_NOT_FOUND, OUT_OF_RANGE, SHIPPING_UNAVAILABLE o ADDRESS_REQUIRED (solo postcode).
  *           items = líneas cotizadas planas (cada una con label y description de la presentación).
  *           requested = una entrada por ítem recibido, en orden: { productId, units, subtotal,
  *           breakdown: [líneas] }. Si dos ítems units comparten producto, el primero lleva el

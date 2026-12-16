@@ -101,6 +101,7 @@ router.delete(
  *               contact_phone: { type: string }
  *               contact_email: { type: string }
  *               additional_info: { type: string }
+ *               shipping_policy: { type: string, maxLength: 2000, description: "Política de envíos en texto libre (el bot la cita)" }
  *     responses:
  *       200:
  *         description: Información guardada
