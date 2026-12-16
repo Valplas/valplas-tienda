@@ -190,6 +190,78 @@ describe('updateAdminOrder', () => {
       ).rejects.toMatchObject({ code: 'SHIPPING_ADDRESS_LOCKED' });
     });
   });
+
+  describe('punto de entrega', () => {
+    const pin = (id: string) =>
+      query(
+        `UPDATE user_addresses
+         SET geocode_status = 'pinned', latitude = -34.6037, longitude = -58.3816, place_id = NULL
+         WHERE id = $1`,
+        [id]
+      );
+
+    it('changing to a pinned address copies the point', async () => {
+      await pin(addressB);
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.6037);
+      expect(updated.shipping_longitude).toBe(-58.3816);
+    });
+
+    it('changing from a pinned to a located address clears the point', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressC, items: items() },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBeNull();
+      expect(updated.shipping_longitude).toBeNull();
+    });
+
+    it('recalculate to a pinned address also copies the point', async () => {
+      await pin(addressB);
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items(), shipping_cost_mode: 'recalculate' },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.6037);
+      expect(updated.shipping_longitude).toBe(-58.3816);
+    });
+
+    it('editing items only keeps the point', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { items: [{ product_id: productId, price_list_id: priceListId, quantity: 2 }] },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.6037);
+      expect(updated.shipping_longitude).toBe(-58.3816);
+    });
+  });
 });
 
 describe('buildAdminEditNote', () => {

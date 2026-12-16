@@ -137,6 +137,28 @@ describe('pedidos: envío por distancia', () => {
       await deleteTestTiers([tier.tierId]);
     });
 
+    it('a pinned address stores its point on the order (whatsapp)', async () => {
+      await query(
+        `UPDATE user_addresses
+         SET geocode_status = 'pinned', latitude = -34.6037, longitude = -58.3816, place_id = NULL
+         WHERE id = $1`,
+        [addressId]
+      );
+
+      const { order } = await orderDomain.createOrder(
+        userId,
+        {
+          ...input(carrierId, undefined),
+          items: [{ product_id: tier.productId, price_list_id: tier.priceListId, quantity: 1 }]
+        },
+        { channel: 'whatsapp' }
+      );
+
+      expect(order.sales_channel).toBe('whatsapp');
+      expect(order.shipping_latitude).toBe(-34.6037);
+      expect(order.shipping_longitude).toBe(-58.3816);
+    });
+
     it('cobra con la configuración del canal bot, no la web', async () => {
       shippingSettingsFake.setChannel('web', { price_per_km: 9999 });
       shippingSettingsFake.setChannel('bot', { price_per_km: 500 });
@@ -155,6 +177,33 @@ describe('pedidos: envío por distancia', () => {
       expect(order.shipping_cost).toBe(5000);
       expect(order.shipping_distance_km).toBe(10);
       expect(order.shipping_price_per_km).toBe(500);
+    });
+  });
+
+  describe('punto de entrega de una dirección ubicada con el pin de WhatsApp', () => {
+    async function pinAddress(id: string): Promise<void> {
+      await query(
+        `UPDATE user_addresses
+         SET geocode_status = 'pinned', latitude = -34.6037, longitude = -58.3816, place_id = NULL
+         WHERE id = $1`,
+        [id]
+      );
+    }
+
+    it('a pinned address stores its point on the order (web)', async () => {
+      await pinAddress(addressId);
+
+      const { order } = await orderDomain.createOrder(userId, input());
+
+      expect(order.shipping_latitude).toBe(-34.6037);
+      expect(order.shipping_longitude).toBe(-58.3816);
+    });
+
+    it('a located address leaves the point null', async () => {
+      const { order } = await orderDomain.createOrder(userId, input());
+
+      expect(order.shipping_latitude).toBeNull();
+      expect(order.shipping_longitude).toBeNull();
     });
   });
 

@@ -4,6 +4,8 @@ import * as orderRepository from './order.repository.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
 import { quoteShipping, quoteErrorToAppError } from '../shipping/shipping-quote.js';
 import { formatKm } from '../shipping/distance-pricing.js';
+import { pinnedPoint } from '../shipping/address-distance.js';
+import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
 import {
   priceOrderItems,
   pricingProblemToError,
@@ -259,7 +261,8 @@ export async function createOrder(
         distance_km: option.distance_km,
         price_per_km: option.price_per_km,
         free_shipping_from: option.free_shipping_from
-      }
+      },
+      shipping_point: pinnedPoint(address)
     },
     { channel: options.channel, clientReference: options.clientReference }
   );
@@ -484,7 +487,8 @@ export async function createAdminOrder(
     shipping_apartment: null as string | null,
     shipping_city: '',
     shipping_province: '',
-    shipping_postcode: ''
+    shipping_postcode: '',
+    shipping_point: null as GeoPoint | null
   };
 
   if (data.shipping_address_id) {
@@ -499,7 +503,8 @@ export async function createAdminOrder(
       shipping_apartment: address.apartment ?? null,
       shipping_city: address.city,
       shipping_province: address.province,
-      shipping_postcode: address.postcode
+      shipping_postcode: address.postcode,
+      shipping_point: pinnedPoint(address)
     };
   }
 
@@ -701,6 +706,13 @@ export async function updateAdminOrder(
         shipping_postcode: order.shipping_postcode
       };
 
+  // El punto sigue a la dirección de la orden; sin dirección nueva se conserva el actual
+  const shippingPoint: GeoPoint | null = address
+    ? pinnedPoint(address)
+    : order.shipping_latitude !== null && order.shipping_longitude !== null
+      ? { latitude: order.shipping_latitude, longitude: order.shipping_longitude }
+      : null;
+
   // Cambio real: otra dirección, o la misma con datos corregidos desde el backoffice
   const addressChanged =
     address !== null &&
@@ -802,6 +814,7 @@ export async function updateAdminOrder(
     {
       items: enrichedItems,
       ...snapshot,
+      shipping_point: shippingPoint,
       shipping_cost: newShippingCost,
       ...(requote && {
         shipping_carrier_id: requote.carrier_id,

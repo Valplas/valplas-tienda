@@ -6,7 +6,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import * as orderDomain from '../../modules/orders/order.domain.js';
-import { createTestUser, getProductStock } from '../helpers.js';
+import { createTestUser, createTestAddress, getProductStock } from '../helpers.js';
 import { query } from '../../infrastructure/database/client.js';
 
 const MISSING_UUID = '00000000-0000-4000-8000-000000000000';
@@ -103,5 +103,27 @@ describe('pedidos admin con precios en lote', () => {
         items: [{ product_id: a, price_list_id: listId, quantity: 1_000_000 }]
       })
     ).rejects.toMatchObject({ code: 'INSUFFICIENT_STOCK', statusCode: 409 });
+  });
+
+  it('admin-created order with a pinned address stores the point', async () => {
+    const userId = (await createTestUser()).id;
+    const addressId = (await createTestAddress(userId)).id;
+    await query(
+      `UPDATE user_addresses
+       SET geocode_status = 'pinned', latitude = -34.6037, longitude = -58.3816, place_id = NULL
+       WHERE id = $1`,
+      [addressId]
+    );
+    const [a] = await twoProducts();
+
+    const order = await orderDomain.createAdminOrder(userId, {
+      user_id: userId,
+      shipping_address_id: addressId,
+      payment_method: 'manual',
+      items: [{ product_id: a, price_list_id: await priceListId(), quantity: 1 }]
+    });
+
+    expect(order.shipping_latitude).toBe(-34.6037);
+    expect(order.shipping_longitude).toBe(-58.3816);
   });
 });
