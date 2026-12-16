@@ -332,34 +332,64 @@ export async function isAddressOwnedByUser(addressId: string, userId: string): P
   return parseInt(result.rows[0].count, 10) > 0;
 }
 
+/** Campos de ubicación que se mandaron a Google: la "foto" sobre la que se geocodificó. */
+export interface LocationSnapshot {
+  street: string;
+  street_number: string;
+  city: string;
+  province: string;
+  postcode: string;
+}
+
 /**
- * Guarda el resultado de geocodificar. Un place_id nuevo invalida cualquier distancia cacheada.
+ * Guarda el resultado de geocodificar solo si la dirección sigue con la misma ubicación que se
+ * geocodificó (evita que un resultado viejo pise una edición posterior). Un place_id nuevo
+ * invalida cualquier distancia cacheada. Si no hay coincidencia no escribe y devuelve la fila actual.
  */
 export async function saveGeocodeResult(
   id: string,
+  snapshot: LocationSnapshot,
   result: { status: GeocodeStatus; place_id: string | null }
 ): Promise<UserAddress> {
   const updated = await query<UserAddress>(
     `UPDATE user_addresses
      SET geocode_status = $2, place_id = $3, geocoded_at = NOW(),
          route_distance_m = NULL, route_origin_place_id = NULL, route_computed_at = NULL
-     WHERE id = $1
+     WHERE id = $1 AND deleted_at IS NULL
+       AND street = $4 AND street_number = $5 AND city = $6 AND province = $7 AND postcode = $8
      RETURNING *`,
-    [id, result.status, result.place_id]
+    [
+      id,
+      result.status,
+      result.place_id,
+      snapshot.street,
+      snapshot.street_number,
+      snapshot.city,
+      snapshot.province,
+      snapshot.postcode
+    ]
   );
-  return updated.rows[0];
+  if (updated.rows[0]) return updated.rows[0];
+  const current = await findAddressById(id);
+  if (!current) throw new Error('Dirección no encontrada al guardar la geocodificación');
+  return current;
 }
 
-/** Guarda la distancia manejando al depósito (caché de 30 días, atada al place_id del depósito). */
+/**
+ * Guarda la distancia manejando al depósito (caché de 30 días, atada al place_id del depósito)
+ * solo si la dirección sigue en el place_id al que se le calculó la ruta. Devuelve si escribió.
+ */
 export async function saveRouteDistance(
   id: string,
   meters: number,
-  originPlaceId: string
-): Promise<void> {
-  await query(
+  originPlaceId: string,
+  destinationPlaceId: string
+): Promise<boolean> {
+  const result = await query(
     `UPDATE user_addresses
      SET route_distance_m = $2, route_origin_place_id = $3, route_computed_at = NOW()
-     WHERE id = $1`,
-    [id, meters, originPlaceId]
+     WHERE id = $1 AND place_id = $4 AND deleted_at IS NULL`,
+    [id, meters, originPlaceId, destinationPlaceId]
   );
+  return (result.rowCount ?? 0) > 0;
 }

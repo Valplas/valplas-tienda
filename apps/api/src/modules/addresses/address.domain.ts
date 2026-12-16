@@ -27,15 +27,17 @@ const addressNotFound = () => new AppError('ADDRESS_NOT_FOUND', 'Dirección no e
  */
 export async function geocodeAndStore(address: UserAddress): Promise<UserAddress> {
   try {
-    const result = await geocodeAddress({
+    const snapshot = {
       street: address.street,
       street_number: address.street_number,
       city: address.city,
       province: address.province,
       postcode: address.postcode
-    });
+    };
+    const result = await geocodeAddress(snapshot);
     return await addressRepository.saveGeocodeResult(
       address.id,
+      snapshot,
       result.status === 'located'
         ? { status: 'located', place_id: result.placeId }
         : { status: 'not_found', place_id: null }

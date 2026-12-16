@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { query } from '../../infrastructure/database/client.js';
 import * as addressDomain from '../../modules/addresses/address.domain.js';
+import * as addressRepository from '../../modules/addresses/address.repository.js';
 import { createAddressSchema } from '../../modules/addresses/address.validators.js';
 import { annotateDelivery } from '../../modules/shipping/address-delivery.js';
 import type { UserAddress } from '../../modules/addresses/address.types.js';
@@ -117,5 +118,65 @@ describe('annotateDelivery', () => {
     shippingSettingsFake.reset();
     await annotateDelivery([], 'web');
     expect(shippingSettingsFake.calls.findChannelSettings).toBe(0);
+  });
+});
+
+describe('escrituras condicionales a la ubicación actual', () => {
+  it('un resultado de geocodificación de una ubicación vieja no se escribe', async () => {
+    const user = await createTestUser();
+    const address = await newAddress(user.id);
+    const stale = {
+      street: 'Calle Vieja',
+      street_number: address.street_number,
+      city: address.city,
+      province: address.province,
+      postcode: address.postcode
+    };
+
+    const result = await addressRepository.saveGeocodeResult(address.id, stale, {
+      status: 'located',
+      place_id: 'fake:vieja'
+    });
+
+    expect(result.place_id).toBe(address.place_id);
+    expect(result.geocode_status).toBe('located');
+    const stored = await query<{ place_id: string }>(
+      'SELECT place_id FROM user_addresses WHERE id = $1',
+      [address.id]
+    );
+    expect(stored.rows[0].place_id).toBe('fake:Av. Vitest 123');
+  });
+
+  it('saveRouteDistance con otro place_id destino no escribe y devuelve false', async () => {
+    const user = await createTestUser();
+    const address = await newAddress(user.id);
+
+    const written = await addressRepository.saveRouteDistance(address.id, 5000, 'dep', 'otro');
+
+    expect(written).toBe(false);
+    const stored = await query<{ route_distance_m: number | null }>(
+      'SELECT route_distance_m FROM user_addresses WHERE id = $1',
+      [address.id]
+    );
+    expect(stored.rows[0].route_distance_m).toBeNull();
+  });
+
+  it('saveRouteDistance con el place_id actual escribe y devuelve true', async () => {
+    const user = await createTestUser();
+    const address = await newAddress(user.id);
+
+    const written = await addressRepository.saveRouteDistance(
+      address.id,
+      5000,
+      'dep',
+      address.place_id as string
+    );
+
+    expect(written).toBe(true);
+    const stored = await query<{ route_distance_m: number; route_origin_place_id: string }>(
+      'SELECT route_distance_m, route_origin_place_id FROM user_addresses WHERE id = $1',
+      [address.id]
+    );
+    expect(stored.rows[0]).toEqual({ route_distance_m: 5000, route_origin_place_id: 'dep' });
   });
 });
