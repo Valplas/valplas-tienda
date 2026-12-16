@@ -3,6 +3,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { ShippingChannel } from './shipping-settings.types.js';
 import * as shippingDomain from './shipping.domain.js';
+import * as settingsDomain from './shipping-settings.domain.js';
+import type { UpdateChannelSettingsBody } from './shipping-settings.validators.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { ApiResponseBuilder as ApiResponse } from '../../shared/utils/api-response.js';
 
@@ -74,6 +76,63 @@ export async function getShippingQuote(req: Request, res: Response, next: NextFu
       channel: channel as ShippingChannel | undefined
     });
 
+    return res.json(ApiResponse.success(result));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// ============= SHIPPING SETTINGS (admin) =============
+
+export async function getSettings(_req: Request, res: Response, next: NextFunction) {
+  try {
+    return res.json(ApiResponse.success(await settingsDomain.getSettings()));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateDepot(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user as AuthenticatedUser;
+    const depot = await settingsDomain.updateDepot(String(req.body.address).trim(), user.userId);
+    return res.json(ApiResponse.success(depot));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateChannelSettings(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user as AuthenticatedUser;
+    const body = req.body as UpdateChannelSettingsBody;
+    const saved = await settingsDomain.updateChannel(
+      req.params.channel as ShippingChannel,
+      {
+        is_active: body.is_active,
+        carrier_id: body.carrier_id,
+        price_per_km: body.price_per_km,
+        max_distance_km: body.max_distance_km,
+        free_shipping_bands: body.free_shipping_bands,
+        estimated_days_min: body.estimated_days_min,
+        estimated_days_max: body.estimated_days_max
+      },
+      user.userId
+    );
+    return res.json(ApiResponse.success(saved));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function simulateShipping(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { channel, address_text, subtotal } = req.body;
+    const result = await settingsDomain.simulate({
+      channel,
+      address_text: String(address_text).trim(),
+      subtotal
+    });
     return res.json(ApiResponse.success(result));
   } catch (error) {
     next(error);

@@ -8,7 +8,7 @@ import {
 } from './address-distance.js';
 import { formatKm, priceByDistance } from './distance-pricing.js';
 import * as settingsRepository from './shipping-settings.repository.js';
-import type { ShippingChannel } from './shipping-settings.types.js';
+import type { ChannelShippingSettings, ShippingChannel } from './shipping-settings.types.js';
 
 export interface DistanceShippingOption {
   carrier_id: string;
@@ -43,18 +43,75 @@ function failure(code: Exclude<ShippingQuoteErrorCode, 'OUT_OF_RANGE'>): Shippin
   return { option: null, error: { code, message: MESSAGES[code] } };
 }
 
+/** Configuración mínima para cotizar: canal con carrier, precio por km y distancia máxima. */
+export type ConfiguredChannelSettings = ChannelShippingSettings & {
+  carrier_id: string;
+  price_per_km: number;
+  max_distance_km: number;
+};
+
+export function isConfigured(
+  settings: ChannelShippingSettings
+): settings is ConfiguredChannelSettings {
+  return (
+    !!settings.carrier_id && settings.price_per_km !== null && settings.max_distance_km !== null
+  );
+}
+
+/** Arma la opción de envío (o el error OUT_OF_RANGE) para una distancia ya conocida. */
+export function priceQuote(
+  settings: ConfiguredChannelSettings,
+  meters: number,
+  subtotal: number
+): ShippingQuoteResult {
+  const priced = priceByDistance(
+    {
+      price_per_km: settings.price_per_km,
+      max_distance_km: settings.max_distance_km,
+      free_shipping_bands: settings.free_shipping_bands
+    },
+    meters,
+    subtotal
+  );
+  if (!priced.ok) {
+    return {
+      option: null,
+      error: {
+        code: 'OUT_OF_RANGE',
+        message: `Tu dirección está a ${formatKm(priced.distance_km)} km del depósito. Enviamos hasta ${formatKm(settings.max_distance_km)} km.`
+      }
+    };
+  }
+
+  return {
+    option: {
+      carrier_id: settings.carrier_id,
+      carrier_name: settings.carrier_name ?? '',
+      pricing_mode: 'per_km',
+      price_per_km: settings.price_per_km,
+      distance_km: priced.distance_km,
+      free_shipping_from: priced.free_shipping_from,
+      price: priced.price,
+      estimated_days_min: settings.estimated_days_min,
+      estimated_days_max: settings.estimated_days_max
+    },
+    error: null
+  };
+}
+
+export function quoteFailure(
+  code: Exclude<ShippingQuoteErrorCode, 'OUT_OF_RANGE'>
+): ShippingQuoteResult {
+  return failure(code);
+}
+
 export async function quoteShipping(input: {
   channel: ShippingChannel;
   address: UserAddress;
   subtotal: number;
 }): Promise<ShippingQuoteResult> {
   const settings = await settingsRepository.findChannelSettings(input.channel);
-  if (
-    !settings.is_active ||
-    !settings.carrier_id ||
-    settings.price_per_km === null ||
-    settings.max_distance_km === null
-  ) {
+  if (!settings.is_active || !isConfigured(settings)) {
     return failure('SHIPPING_NOT_CONFIGURED');
   }
 
@@ -65,39 +122,7 @@ export async function quoteShipping(input: {
     const distance = await resolveAddressDistance(input.address, depotPlaceId);
     if (!distance.ok) return failure('ADDRESS_NOT_FOUND');
 
-    const priced = priceByDistance(
-      {
-        price_per_km: settings.price_per_km,
-        max_distance_km: settings.max_distance_km,
-        free_shipping_bands: settings.free_shipping_bands
-      },
-      distance.meters,
-      input.subtotal
-    );
-    if (!priced.ok) {
-      return {
-        option: null,
-        error: {
-          code: 'OUT_OF_RANGE',
-          message: `Tu dirección está a ${formatKm(priced.distance_km)} km del depósito. Enviamos hasta ${formatKm(settings.max_distance_km)} km.`
-        }
-      };
-    }
-
-    return {
-      option: {
-        carrier_id: settings.carrier_id,
-        carrier_name: settings.carrier_name ?? '',
-        pricing_mode: 'per_km',
-        price_per_km: settings.price_per_km,
-        distance_km: priced.distance_km,
-        free_shipping_from: priced.free_shipping_from,
-        price: priced.price,
-        estimated_days_min: settings.estimated_days_min,
-        estimated_days_max: settings.estimated_days_max
-      },
-      error: null
-    };
+    return priceQuote(settings, distance.meters, input.subtotal);
   } catch (error) {
     if (error instanceof GoogleMapsUnavailableError || error instanceof AddressChangedError) {
       return failure('SHIPPING_UNAVAILABLE');
