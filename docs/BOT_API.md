@@ -107,8 +107,8 @@ Cliente (WhatsApp)        Bot                                API Valplas        
    teléfono ya existe (web, CRM o una charla anterior) devuelve ese cliente. Si no, lo crea. Guardá el
    `customer.id` en la sesión del bot.
 2. **Dirección de envío:** `GET /customers/:id/addresses`. Si no tiene ninguna, o quiere otra, pedile los
-   datos y creala con `POST /customers/:id/addresses`. `isDeliverable: false` = no llegamos a ese código
-   postal.
+   datos y creala con `POST /customers/:id/addresses`. `isDeliverable: false` = no podemos enviar a esa
+   dirección (no se pudo ubicar o está más lejos que el máximo; ver [§13](#13-cambios-por-envío-por-distancia-2026-12)).
 3. **Catálogo:** `GET /catalog/products?search=…` (o por `category_id`). Mostrá las **presentaciones**
    de cada producto (ver §4).
 4. **Carrito:** lo guarda el bot. La API no tiene carrito para este canal.
@@ -710,8 +710,8 @@ funcionando sin cambios.
     `nearestAbove` son las cantidades alcanzables más cercanas (`null` si no hay de ese lado).
   - `UNITS_PLAN_MISMATCH` `{ productId, productName, requested }`: las presentaciones cambiaron mientras
     se cotizaba. Volvé a cotizar.
-- **`shipping.error`** = no hay envío para ese código postal o ese monto (`POSTCODE_NOT_COVERED`,
-  `NO_SHIPPING_ZONES`, `SHIPPING_UNAVAILABLE`). Los precios de los ítems igual son válidos.
+- **`shipping.error`** = no hay envío para esa dirección (`SHIPPING_NOT_CONFIGURED`, `ADDRESS_NOT_FOUND`,
+  `OUT_OF_RANGE`, `SHIPPING_UNAVAILABLE`, `ADDRESS_REQUIRED`; ver [§13](#13-cambios-por-envío-por-distancia-2026-12)). Los precios de los ítems igual son válidos.
 - `options[].total` = subtotal + envío. El precio puede cambiar entre la cotización y la orden: el total
   que se cobra es el de la orden.
 
@@ -880,7 +880,7 @@ y `orderable: false`.
 
 Errores: `400 INVALID_SHIPPING_ADDRESS` (la dirección no es del cliente o está inactiva),
 `400 INVALID_CARRIER`, `400 PRODUCT_NOT_FOUND`, `400 PRODUCT_UNAVAILABLE`, `400 PRICE_TIER_NOT_FOUND`,
-`400 POSTCODE_NOT_COVERED`, `400 NO_SHIPPING_ZONES`, `400 SHIPPING_RATE_NOT_FOUND`, `409 INSUFFICIENT_STOCK`,
+`400 SHIPPING_NOT_CONFIGURED`, `400 OUT_OF_RANGE`, `400 ADDRESS_NOT_LOCATED`, `503 SHIPPING_UNAVAILABLE`, `409 INSUFFICIENT_STOCK`,
 `409 IDEMPOTENCY_KEY_CONFLICT`, `409 UNITS_PLAN_MISMATCH` (modo `units`: las presentaciones
 cambiaron desde la cotización; volvé a cotizar; `error.details` solo trae `productId`), `422 UNITS_NOT_ACHIEVABLE` (modo `units`: no hay
 combinación exacta; `error.details` trae `productId`, `requested`, `nearestBelow`, `nearestAbove`),
@@ -1043,30 +1043,30 @@ horas respecto del hecho real (polling cada 30–360 min según el estado).
 
 ## 9. Errores
 
-| HTTP | `code`                                                                   | Qué hacer                                                                                                      |
-| ---- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| 400  | `VALIDATION_ERROR`                                                       | Bug del bot: revisar `details.issues`                                                                          |
-| 400  | `INVALID_PHONE`                                                          | Teléfono no válido para Argentina                                                                              |
-| 400  | `INVALID_SHIPPING_ADDRESS`                                               | La dirección no es del cliente o está inactiva                                                                 |
-| 400  | `INVALID_CARRIER`                                                        | Volver a cotizar y elegir otra opción de envío                                                                 |
-| 400  | `PRODUCT_NOT_FOUND` / `PRODUCT_UNAVAILABLE`                              | Sacar el producto del carrito                                                                                  |
-| 400  | `PRICE_TIER_NOT_FOUND`                                                   | Presentación inválida: refrescar el producto                                                                   |
-| 400  | `POSTCODE_NOT_COVERED` / `NO_SHIPPING_ZONES` / `SHIPPING_RATE_NOT_FOUND` | No hay envío: ofrecer otra dirección o un asesor                                                               |
-| 401  | `INVALID_API_KEY`                                                        | Revisar la key                                                                                                 |
-| 403  | `CUSTOMER_INACTIVE`                                                      | Derivar a un asesor                                                                                            |
-| 404  | `CUSTOMER_NOT_FOUND`                                                     | Volver a identificar con `POST /customers`: el admin puede haber unificado cuentas y cambiado el `customer.id` |
-| 404  | `ORDER_NOT_FOUND` / `PRODUCT_NOT_FOUND`                                  | No existe o no es de ese cliente                                                                               |
-| 409  | `INSUFFICIENT_STOCK`                                                     | Bajar la cantidad (ver `quote`)                                                                                |
-| 409  | `UNITS_PLAN_MISMATCH`                                                    | Las presentaciones cambiaron: volvé a cotizar y confirmá el nuevo total con el cliente                         |
-| 409  | `IDEMPOTENCY_KEY_CONFLICT`                                               | Generar una clave nueva                                                                                        |
-| 409  | `EMAIL_IN_USE` / `PHONE_IN_USE`                                          | Crear el cliente sin email / derivar a un asesor                                                               |
-| 409  | `ORDER_NOT_PAYABLE` / `ORDER_PAYMENT_EXPIRED` / `ORDER_NOT_CANCELLABLE`  | Informar el estado; ofrecer una orden nueva si corresponde                                                     |
-| 409  | `ORDER_STATUS_CONFLICT`                                                  | El estado cambió durante el request: consultar la orden y responder según su estado real                       |
-| 422  | `UNITS_NOT_ACHIEVABLE`                                                   | No hay combinación exacta para esas unidades: ofrecer `nearestBelow` / `nearestAbove`                          |
-| 429  | `RATE_LIMIT_EXCEEDED`                                                    | Esperar y reintentar con backoff                                                                               |
-| 500  | `INTERNAL_ERROR` / `ORDER_OPERATION_FAILED`                              | Reintentar con backoff; si persiste, avisar al equipo de Valplas                                               |
-| 502  | `PAYMENT_PROVIDER_ERROR`                                                 | Reintentar el link en unos minutos                                                                             |
-| 503  | `BOT_API_DISABLED`                                                       | La API del bot no está habilitada en ese ambiente                                                              |
+| HTTP | `code`                                                                  | Qué hacer                                                                                                      |
+| ---- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_ERROR`                                                      | Bug del bot: revisar `details.issues`                                                                          |
+| 400  | `INVALID_PHONE`                                                         | Teléfono no válido para Argentina                                                                              |
+| 400  | `INVALID_SHIPPING_ADDRESS`                                              | La dirección no es del cliente o está inactiva                                                                 |
+| 400  | `INVALID_CARRIER`                                                       | Volver a cotizar y elegir otra opción de envío                                                                 |
+| 400  | `PRODUCT_NOT_FOUND` / `PRODUCT_UNAVAILABLE`                             | Sacar el producto del carrito                                                                                  |
+| 400  | `PRICE_TIER_NOT_FOUND`                                                  | Presentación inválida: refrescar el producto                                                                   |
+| 400  | `SHIPPING_NOT_CONFIGURED` / `OUT_OF_RANGE` / `ADDRESS_NOT_LOCATED`      | No hay envío: ofrecer otra dirección o un asesor                                                               |
+| 401  | `INVALID_API_KEY`                                                       | Revisar la key                                                                                                 |
+| 403  | `CUSTOMER_INACTIVE`                                                     | Derivar a un asesor                                                                                            |
+| 404  | `CUSTOMER_NOT_FOUND`                                                    | Volver a identificar con `POST /customers`: el admin puede haber unificado cuentas y cambiado el `customer.id` |
+| 404  | `ORDER_NOT_FOUND` / `PRODUCT_NOT_FOUND`                                 | No existe o no es de ese cliente                                                                               |
+| 409  | `INSUFFICIENT_STOCK`                                                    | Bajar la cantidad (ver `quote`)                                                                                |
+| 409  | `UNITS_PLAN_MISMATCH`                                                   | Las presentaciones cambiaron: volvé a cotizar y confirmá el nuevo total con el cliente                         |
+| 409  | `IDEMPOTENCY_KEY_CONFLICT`                                              | Generar una clave nueva                                                                                        |
+| 409  | `EMAIL_IN_USE` / `PHONE_IN_USE`                                         | Crear el cliente sin email / derivar a un asesor                                                               |
+| 409  | `ORDER_NOT_PAYABLE` / `ORDER_PAYMENT_EXPIRED` / `ORDER_NOT_CANCELLABLE` | Informar el estado; ofrecer una orden nueva si corresponde                                                     |
+| 409  | `ORDER_STATUS_CONFLICT`                                                 | El estado cambió durante el request: consultar la orden y responder según su estado real                       |
+| 422  | `UNITS_NOT_ACHIEVABLE`                                                  | No hay combinación exacta para esas unidades: ofrecer `nearestBelow` / `nearestAbove`                          |
+| 429  | `RATE_LIMIT_EXCEEDED`                                                   | Esperar y reintentar con backoff                                                                               |
+| 500  | `INTERNAL_ERROR` / `ORDER_OPERATION_FAILED`                             | Reintentar con backoff; si persiste, avisar al equipo de Valplas                                               |
+| 502  | `PAYMENT_PROVIDER_ERROR`                                                | Reintentar el link en unos minutos                                                                             |
+| 503  | `BOT_API_DISABLED`                                                      | La API del bot no está habilitada en ese ambiente                                                              |
 
 ## 10. Límites
 
@@ -1103,3 +1103,32 @@ horas respecto del hecho real (polling cada 30–360 min según el estado).
   (dry-run), revisá el reporte y corré con `--apply`.
 - **Outbox:** `outbound_webhook_events` (pendientes: `delivered_at IS NULL AND failed_at IS NULL`). Los
   eventos de más de 30 días se borran solos.
+
+## 13. Cambios por envío por distancia (2026-12)
+
+El envío ya no se calcula por zona y código postal: se cobra **por kilómetro de ruta** desde el depósito,
+con una configuración propia del canal bot (precio por km, distancia máxima y tramos de envío gratis).
+Cambios de contrato para el bot:
+
+- **El envío exige `shipping_address_id`.** `POST /quote` solo con `postcode` ya no cotiza: responde
+  `shipping.error.code = "ADDRESS_REQUIRED"` y `shipping.options = []`. Los precios de los ítems siguen
+  siendo válidos. Para cotizar el envío hace falta `customer_id` + `shipping_address_id`.
+- **Campos nuevos en `shipping.options[]`:** `pricingMode` (`"per_km"`), `pricePerKm`, `distanceKm` y
+  `freeShippingFrom` (monto del carrito desde el que el envío es gratis a esa distancia; `null` si no
+  aplica). `options` tiene 0 o 1 elemento.
+- **`estimatedDays` cambió de formato:** ahora es el texto `"1-3"`, `"2"` o `null` (antes un número).
+- **`shipping_carrier_id` de `POST /orders` tiene que ser el `carrierId` que devolvió `/quote`** (el
+  transportista del canal bot). Un id cacheado de una cotización por zonas anterior responde
+  `400 INVALID_CARRIER`: volvé a cotizar.
+- **Errores:** en `/quote` viajan en el body (`shipping.error`, HTTP 200) y son `SHIPPING_NOT_CONFIGURED`,
+  `ADDRESS_NOT_FOUND`, `OUT_OF_RANGE`, `SHIPPING_UNAVAILABLE` y `ADDRESS_REQUIRED`. En `POST /orders` son
+  errores HTTP 400 (`SHIPPING_UNAVAILABLE`, 503). La dirección que no se pudo ubicar es
+  `ADDRESS_NOT_FOUND` en el body de `/quote` y `ADDRESS_NOT_LOCATED` en `/orders`, con el mismo mensaje.
+  `SHIPPING_UNAVAILABLE` (Google no responde) es transitorio: reintentá en unos minutos.
+- **`isDeliverable` en las direcciones** es `false` solo si la dirección no se pudo ubicar o su distancia
+  ya calculada supera el máximo del canal; `true` si todavía no se calculó. Nuevo campo `distanceKm`
+  (`null` si no se calculó).
+- **`/store/info` trae `shippingPolicy`:** texto libre del negocio sobre cómo se cobra el envío, para que
+  el bot lo use al explicarle al cliente.
+- **`POSTCODE_NOT_COVERED` ya no existe**, ni `NO_SHIPPING_ZONES` ni `SHIPPING_RATE_NOT_FOUND`. Las zonas
+  de envío y las tarifas por código postal fueron reemplazadas por esta configuración.

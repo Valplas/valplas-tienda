@@ -30,7 +30,7 @@ const router = Router();
  *       Un cliente solo puede cotizar sus propias direcciones activas y el canal es siempre `web`.
  *       `admin`/`owner` pueden cotizar cualquier dirección y elegir `channel`.
  *       Si no se puede cotizar responde 200 con `options: []` y `error` con uno de:
- *       SHIPPING_NOT_CONFIGURED, ADDRESS_NOT_LOCATED, OUT_OF_RANGE, SHIPPING_UNAVAILABLE.
+ *       SHIPPING_NOT_CONFIGURED, ADDRESS_NOT_FOUND, OUT_OF_RANGE, SHIPPING_UNAVAILABLE.
  *     tags: [Shipping]
  *     security:
  *       - bearerAuth: []
@@ -86,7 +86,7 @@ const router = Router();
  *                       properties:
  *                         code:
  *                           type: string
- *                           enum: [SHIPPING_NOT_CONFIGURED, ADDRESS_NOT_LOCATED, OUT_OF_RANGE, SHIPPING_UNAVAILABLE]
+ *                           enum: [SHIPPING_NOT_CONFIGURED, ADDRESS_NOT_FOUND, OUT_OF_RANGE, SHIPPING_UNAVAILABLE]
  *                         message: { type: string }
  *       401:
  *         description: No autenticado
