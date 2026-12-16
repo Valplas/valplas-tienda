@@ -71,10 +71,21 @@ async function geocode(address: string): Promise<GeocodeResult> {
   if (status !== 'OK') return fail('unknown', `status ${String(status)}`);
 
   const results = body.results as
-    | Array<{ place_id?: string; geometry?: { location_type?: string } }>
+    | Array<{
+        place_id?: string;
+        partial_match?: boolean;
+        geometry?: { location_type?: string };
+      }>
     | undefined;
   const first = results?.[0];
   if (!first) return { status: 'not_found' };
+  // Coincidencia parcial: Google resolvió otra calle/localidad; no se puede tomar como la dirección
+  if (first.partial_match === true) {
+    logger.info('Geocodificación rechazada: coincidencia parcial', {
+      locationType: first.geometry?.location_type ?? null
+    });
+    return { status: 'not_found' };
+  }
   if (
     first.place_id &&
     first.geometry?.location_type &&

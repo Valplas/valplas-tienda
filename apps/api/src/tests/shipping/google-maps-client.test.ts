@@ -27,10 +27,18 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
-function geo(status: string, locationType?: string) {
+function geo(status: string, locationType?: string, partialMatch?: boolean) {
   return jsonResponse({
     status,
-    results: locationType ? [{ place_id: 'pid-1', geometry: { location_type: locationType } }] : []
+    results: locationType
+      ? [
+          {
+            place_id: 'pid-1',
+            geometry: { location_type: locationType },
+            ...(partialMatch === undefined ? {} : { partial_match: partialMatch })
+          }
+        ]
+      : []
   });
 }
 
@@ -75,6 +83,22 @@ describe('geocodeAddress', () => {
 
   it.each(['ROOFTOP', 'RANGE_INTERPOLATED'])('%s → located', async (t) => {
     fetchMock.mockResolvedValue(geo('OK', t));
+    expect(await geocodeAddress(parts)).toEqual({ status: 'located', placeId: 'pid-1' });
+  });
+
+  it('ROOFTOP con partial_match true → not_found y lo registra sin la dirección ni la clave', async () => {
+    const info = vi.spyOn(logger, 'info');
+    fetchMock.mockResolvedValue(geo('OK', 'ROOFTOP', true));
+    expect(await geocodeAddress(parts)).toEqual({ status: 'not_found' });
+    const logged = JSON.stringify(info.mock.calls);
+    expect(logged).toContain('ROOFTOP');
+    expect(logged).not.toContain('test-key');
+    expect(logged).not.toContain('San Martín');
+    info.mockRestore();
+  });
+
+  it('ROOFTOP con partial_match false → located', async () => {
+    fetchMock.mockResolvedValue(geo('OK', 'ROOFTOP', false));
     expect(await geocodeAddress(parts)).toEqual({ status: 'located', placeId: 'pid-1' });
   });
 

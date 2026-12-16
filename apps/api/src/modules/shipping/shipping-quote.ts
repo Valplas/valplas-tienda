@@ -1,7 +1,11 @@
 import { GoogleMapsUnavailableError } from '../../infrastructure/external/google-maps/index.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
 import type { UserAddress } from '../addresses/address.types.js';
-import { resolveAddressDistance, resolveDepotPlaceId } from './address-distance.js';
+import {
+  AddressChangedError,
+  resolveAddressDistance,
+  resolveDepotPlaceId
+} from './address-distance.js';
 import { formatKm, priceByDistance } from './distance-pricing.js';
 import * as settingsRepository from './shipping-settings.repository.js';
 import type { ShippingChannel } from './shipping-settings.types.js';
@@ -95,7 +99,9 @@ export async function quoteShipping(input: {
       error: null
     };
   } catch (error) {
-    if (error instanceof GoogleMapsUnavailableError) return failure('SHIPPING_UNAVAILABLE');
+    if (error instanceof GoogleMapsUnavailableError || error instanceof AddressChangedError) {
+      return failure('SHIPPING_UNAVAILABLE');
+    }
     throw error;
   }
 }

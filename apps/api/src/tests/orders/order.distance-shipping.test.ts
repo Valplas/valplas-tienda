@@ -192,6 +192,15 @@ describe('pedidos: envío por distancia', () => {
 
     it('recalculate sobrescribe costo, distancia y carrier del canal', async () => {
       googleMapsFake.setDistance(18040);
+      const second = await query<{ id: string; name: string }>(
+        `INSERT INTO shipping_carriers (name, code, is_active)
+         VALUES ('vitest-segundo', 'vitest-segundo-' || floor(random()*1e9)::text, true)
+         RETURNING id, name`
+      );
+      shippingSettingsFake.setChannel('web', {
+        carrier_id: second.rows[0].id,
+        carrier_name: second.rows[0].name
+      });
       const before = await loadOrder();
       expect(before.shipping_distance_km).toBe(10);
 
@@ -208,7 +217,9 @@ describe('pedidos: envío por distancia', () => {
       expect(updated.shipping_cost).toBe(Math.round(18.1 * 1500));
       expect(updated.shipping_distance_km).toBe(18.1);
       expect(updated.shipping_price_per_km).toBe(1500);
-      expect(updated.shipping_carrier_id).toBe(carrierId);
+      expect(updated.shipping_carrier_id).toBe(second.rows[0].id);
+      expect(updated.shipping_carrier_id).not.toBe(carrierId);
+      expect(updated.carrier_name).toBe('vitest-segundo');
       expect(updated.total).toBeCloseTo(updated.subtotal + updated.shipping_cost, 2);
       const note = await query<{ notes: string }>(
         'SELECT notes FROM order_status_history WHERE order_id = $1 ORDER BY created_at DESC LIMIT 1',
@@ -256,6 +267,38 @@ describe('pedidos: envío por distancia', () => {
       expect(updated.shipping_cost).toBe(before.shipping_cost);
       expect(updated.shipping_distance_km).toBe(before.shipping_distance_km);
       expect(updated.shipping_price_per_km).toBe(before.shipping_price_per_km);
+    });
+
+    it('un pedido creado por el admin (sin carrier) se puede recalcular con el canal web', async () => {
+      const adminOrder = await orderDomain.createAdminOrder(userId, {
+        user_id: userId,
+        shipping_address_id: addressId,
+        payment_method: 'manual',
+        items: [{ product_id: productId, price_list_id: await priceList(), quantity: 1 }]
+      });
+      const raw = await query<Record<string, unknown>>('SELECT * FROM orders WHERE id = $1', [
+        adminOrder.id
+      ]);
+      expect(raw.rows[0].shipping_carrier_id).toBeNull();
+      expect(raw.rows[0].sales_channel).toBe('admin');
+      googleMapsFake.setDistance(18040);
+
+      const updated = await orderDomain.updateAdminOrder(
+        adminOrder.id,
+        {
+          shipping_address_id: newAddressId,
+          items: [{ product_id: productId, price_list_id: await priceList(), quantity: 1 }],
+          shipping_cost_mode: 'recalculate'
+        },
+        userId
+      );
+
+      expect(updated.shipping_carrier_id).toBe(carrierId);
+      expect(updated.carrier_name).toMatch(/^vitest-carrier-/);
+      expect(updated.shipping_cost).toBe(Math.round(18.1 * 1500));
+      expect(updated.shipping_distance_km).toBe(18.1);
+      expect(updated.shipping_price_per_km).toBe(1500);
+      expect(updated.shipping_free_from).toBeNull();
     });
 
     it('carrier externo sigue bloqueando el cambio de dirección', async () => {

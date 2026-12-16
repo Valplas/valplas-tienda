@@ -775,10 +775,10 @@ export async function updateAdminOrder(
   let newShippingCost: number | null = null;
   let requote: Awaited<ReturnType<typeof quoteShipping>>['option'] = null;
   if (data.shipping_cost_mode === 'recalculate') {
-    if (!carrier || !address || !addressChanged) {
+    if (!address || !addressChanged) {
       throw new AppError(
         'SHIPPING_COST_NOT_RECALCULABLE',
-        'Solo se puede recalcular el envío al cambiar la dirección de un pedido con transportista',
+        'Solo se puede recalcular el envío al cambiar la dirección del pedido',
         400
       );
     }

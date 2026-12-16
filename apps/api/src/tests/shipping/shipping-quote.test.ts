@@ -37,6 +37,18 @@ const quote = (address: UserAddress, subtotal: number) =>
   quoteShipping({ channel: 'bot', address, subtotal });
 
 describe('quoteShipping', () => {
+  it('dirección editada durante la cotización: SHIPPING_UNAVAILABLE sin consultar la ruta', async () => {
+    await configureBot();
+    const stale = await newAddress();
+    await query("UPDATE user_addresses SET street = 'Otra Calle' WHERE id = $1", [stale.id]);
+
+    const result = await quote(stale, 14400);
+
+    expect(result.option).toBeNull();
+    expect(result.error?.code).toBe('SHIPPING_UNAVAILABLE');
+    expect(googleMapsFake.calls.route).toBe(0);
+  });
+
   it('cotiza por distancia de ruta', async () => {
     const carrierId = await configureBot();
     googleMapsFake.setDistance(18040);
@@ -84,7 +96,7 @@ describe('quoteShipping', () => {
     const address = await newAddress();
     await quote(address, 1000);
     await query(
-      'UPDATE user_addresses SET route_computed_at = NOW() - INTERVAL \'31 days\' WHERE id = $1',
+      "UPDATE user_addresses SET route_computed_at = NOW() - INTERVAL '31 days' WHERE id = $1",
       [address.id]
     );
     const routes = googleMapsFake.calls.route;
@@ -129,7 +141,7 @@ describe('quoteShipping', () => {
   it('dirección not_found: ADDRESS_NOT_FOUND sin llamar a Google', async () => {
     await configureBot();
     const address = await newAddress();
-    await query('UPDATE user_addresses SET geocode_status = \'not_found\' WHERE id = $1', [
+    await query("UPDATE user_addresses SET geocode_status = 'not_found' WHERE id = $1", [
       address.id
     ]);
     const result = await quote(

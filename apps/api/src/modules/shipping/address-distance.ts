@@ -13,6 +13,24 @@ export { ROUTE_CACHE_TTL_DAYS };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** La dirección cambió mientras se cotizaba: el resultado ya no corresponde a lo que leyó el llamador. */
+export class AddressChangedError extends Error {
+  constructor() {
+    super('La dirección cambió durante la cotización');
+    this.name = 'AddressChangedError';
+  }
+}
+
+function sameLocation(a: UserAddress, b: UserAddress): boolean {
+  return (
+    a.street === b.street &&
+    a.street_number === b.street_number &&
+    a.city === b.city &&
+    a.province === b.province &&
+    a.postcode === b.postcode
+  );
+}
+
 export type AddressDistanceResult =
   | { ok: true; meters: number }
   | { ok: false; code: 'ADDRESS_NOT_FOUND' };
@@ -43,6 +61,8 @@ async function locate(
   address: UserAddress
 ): Promise<{ address: UserAddress; placeId: string } | null> {
   const located = await geocodeAndStore(address);
+  // El guardado condicional devuelve la fila vigente si la dirección se editó en el medio
+  if (!located || !sameLocation(located, address)) throw new AddressChangedError();
   if (located.geocode_status === 'not_found') return null;
   if (located.geocode_status !== 'located' || !located.place_id) {
     throw new GoogleMapsUnavailableError('unknown', 'La geocodificación quedó pendiente');
