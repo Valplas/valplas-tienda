@@ -43,9 +43,6 @@ export const createAddressSchema = z.object({
     .min(4)
     .max(8)
     .regex(/^\d{4,8}$/),
-  latitude: z.number().min(-90).max(90).optional(),
-  longitude: z.number().min(-180).max(180).optional(),
-  place_id: z.string().optional(),
   notes: z.string().max(500).optional(),
   is_default: z.boolean().optional().default(false)
 });
@@ -64,9 +61,6 @@ export const updateAddressSchema = z.object({
     .max(8)
     .regex(/^\d{4,8}$/)
     .optional(),
-  latitude: z.number().min(-90).max(90).optional(),
-  longitude: z.number().min(-180).max(180).optional(),
-  place_id: z.string().optional(),
   notes: z.string().max(500).optional(),
   is_default: z.boolean().optional(),
   is_active: z.boolean().optional()

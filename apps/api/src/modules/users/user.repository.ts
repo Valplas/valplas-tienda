@@ -191,7 +191,11 @@ export async function findUsers(filters: UserFilters): Promise<FindUsersResult> 
                'province', a.province,
                'postcode', a.postcode,
                'is_default', a.is_default,
-               'is_active', a.is_active
+               'is_active', a.is_active,
+               'geocode_status', a.geocode_status,
+               'route_distance_m', a.route_distance_m,
+               'route_origin_place_id', a.route_origin_place_id,
+               'route_computed_at', a.route_computed_at
              ) ORDER BY a.is_default DESC, a.created_at ASC
            ) FILTER (WHERE a.id IS NOT NULL),
            '[]'

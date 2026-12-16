@@ -5,7 +5,7 @@ import { hashPassword } from '../auth/auth.service.js';
 import { ROLE_HIERARCHY } from './user.types.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
 import { normalizePhone } from '../../shared/utils/phone.js';
-import { withDeliverability } from '../shipping/shipping-coverage.js';
+import { annotateDelivery } from '../shipping/address-delivery.js';
 import type {
   User,
   UserWithStats,
@@ -71,9 +71,12 @@ export async function getAllUsers(filters: UserFilters) {
   const result = await userRepository.findUsers(filters);
   if (!filters.includeAddresses) return result;
 
-  // Cobertura de envío de las direcciones embebidas: una sola query de zonas para toda la página
+  // Entregabilidad de las direcciones embebidas: una sola lectura de configuración para toda la página
   const users = result.users as UserWithAddresses[];
-  const annotated = await withDeliverability(users.flatMap((u) => u.addresses));
+  const annotated = await annotateDelivery(
+    users.flatMap((u) => u.addresses),
+    'web'
+  );
   let index = 0;
   return {
     ...result,

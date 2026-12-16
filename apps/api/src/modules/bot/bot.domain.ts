@@ -193,17 +193,17 @@ async function requireCustomer(customerId: string): Promise<User> {
 
 export async function getCustomerAddresses(customerId: string, pagination: PaginationQuery) {
   await requireCustomer(customerId);
-  const { addresses, total } = await addressDomain.getUserAddresses(customerId, {
-    is_active: true,
-    page: pagination.page,
-    limit: pagination.limit
-  });
+  const { addresses, total } = await addressDomain.getUserAddresses(
+    customerId,
+    { is_active: true, page: pagination.page, limit: pagination.limit },
+    'bot'
+  );
   return { addresses: addresses.map(toBotAddress), total };
 }
 
 export async function addCustomerAddress(customerId: string, data: CreateCustomerAddressInput) {
   await requireCustomer(customerId);
-  const address = await addressDomain.createAddress(customerId, data);
+  const address = await addressDomain.createAddress(customerId, data, 'bot');
   return toBotAddress(address);
 }
 

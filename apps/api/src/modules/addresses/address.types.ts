@@ -1,5 +1,7 @@
 // apps/api/src/modules/addresses/address.types.ts
 
+export type GeocodeStatus = 'pending' | 'located' | 'not_found';
+
 export interface UserAddress {
   id: string;
   user_id: string;
@@ -14,6 +16,11 @@ export interface UserAddress {
   latitude: number | null;
   longitude: number | null;
   place_id: string | null;
+  geocode_status: GeocodeStatus;
+  geocoded_at: Date | null;
+  route_distance_m: number | null;
+  route_origin_place_id: string | null;
+  route_computed_at: Date | null;
   notes: string | null;
   is_default: boolean;
   is_active: boolean;
@@ -22,8 +29,11 @@ export interface UserAddress {
   deleted_at: Date | null;
 }
 
-/** Dirección con cobertura de envío calculada (alguna zona activa cubre su CP). */
-export type UserAddressWithDelivery = UserAddress & { is_deliverable: boolean };
+/** Dirección con entregabilidad y distancia calculadas desde datos guardados (sin llamar a Google). */
+export type UserAddressWithDelivery = UserAddress & {
+  is_deliverable: boolean;
+  distance_km: number | null;
+};
 
 export interface CreateAddressInput {
   alias: string;
@@ -34,9 +44,6 @@ export interface CreateAddressInput {
   city: string;
   province: string;
   postcode: string;
-  latitude?: number;
-  longitude?: number;
-  place_id?: string;
   notes?: string;
   is_default?: boolean;
 }
@@ -50,9 +57,6 @@ export interface UpdateAddressInput {
   city?: string;
   province?: string;
   postcode?: string;
-  latitude?: number;
-  longitude?: number;
-  place_id?: string;
   notes?: string;
   is_default?: boolean;
   is_active?: boolean;

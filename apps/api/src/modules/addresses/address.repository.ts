@@ -1,7 +1,9 @@
 // apps/api/src/modules/addresses/address.repository.ts
 
+import type { PoolClient } from 'pg';
 import { query, transaction } from '../../infrastructure/database/client.js';
 import type {
+  GeocodeStatus,
   UserAddress,
   CreateAddressInput,
   UpdateAddressInput,
@@ -124,9 +126,9 @@ export async function createAddress(
     const result = await client.query<UserAddress>(
       `INSERT INTO user_addresses (
         user_id, alias, street, street_number, floor, apartment,
-        city, province, postcode, latitude, longitude, place_id, notes, is_default, is_active
+        city, province, postcode, notes, is_default, is_active
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *`,
       [
         userId,
@@ -138,9 +140,6 @@ export async function createAddress(
         data.city,
         data.province,
         data.postcode,
-        data.latitude || null,
-        data.longitude || null,
-        data.place_id || null,
         data.notes || null,
         data.is_default ?? false,
         true
@@ -149,6 +148,34 @@ export async function createAddress(
 
     return result.rows[0];
   });
+}
+
+const LOCATION_FIELDS = ['street', 'street_number', 'city', 'province', 'postcode'] as const;
+
+const RESET_GEOCODING = [
+  'place_id = NULL',
+  "geocode_status = 'pending'",
+  'geocoded_at = NULL',
+  'route_distance_m = NULL',
+  'route_origin_place_id = NULL',
+  'route_computed_at = NULL'
+];
+
+/** true si el update trae algún campo de ubicación con un valor distinto al guardado. */
+async function locationFieldsChanged(
+  client: PoolClient,
+  id: string,
+  userId: string,
+  data: UpdateAddressInput
+): Promise<boolean> {
+  if (!LOCATION_FIELDS.some((field) => data[field] !== undefined)) return false;
+  const current = await client.query<UserAddress>(
+    'SELECT * FROM user_addresses WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL',
+    [id, userId]
+  );
+  const row = current.rows[0];
+  if (!row) return false;
+  return LOCATION_FIELDS.some((field) => data[field] !== undefined && data[field] !== row[field]);
 }
 
 /**
@@ -169,6 +196,9 @@ export async function updateAddress(
         [userId, id]
       );
     }
+
+    // Un cambio en los campos de ubicación invalida la geocodificación y la caché de distancia
+    const locationChanged = await locationFieldsChanged(client, id, userId, data);
 
     // Build update query
     const updates: string[] = [];
@@ -223,24 +253,6 @@ export async function updateAddress(
       paramIndex++;
     }
 
-    if (data.latitude !== undefined) {
-      updates.push(`latitude = $${paramIndex}`);
-      params.push(data.latitude);
-      paramIndex++;
-    }
-
-    if (data.longitude !== undefined) {
-      updates.push(`longitude = $${paramIndex}`);
-      params.push(data.longitude);
-      paramIndex++;
-    }
-
-    if (data.place_id !== undefined) {
-      updates.push(`place_id = $${paramIndex}`);
-      params.push(data.place_id);
-      paramIndex++;
-    }
-
     if (data.notes !== undefined) {
       updates.push(`notes = $${paramIndex}`);
       params.push(data.notes || null);
@@ -260,6 +272,8 @@ export async function updateAddress(
     }
 
     if (updates.length === 0) return null;
+
+    if (locationChanged) updates.push(...RESET_GEOCODING);
 
     updates.push('updated_at = NOW()');
     params.push(id, userId);
@@ -316,4 +330,36 @@ export async function isAddressOwnedByUser(addressId: string, userId: string): P
   );
 
   return parseInt(result.rows[0].count, 10) > 0;
+}
+
+/**
+ * Guarda el resultado de geocodificar. Un place_id nuevo invalida cualquier distancia cacheada.
+ */
+export async function saveGeocodeResult(
+  id: string,
+  result: { status: GeocodeStatus; place_id: string | null }
+): Promise<UserAddress> {
+  const updated = await query<UserAddress>(
+    `UPDATE user_addresses
+     SET geocode_status = $2, place_id = $3, geocoded_at = NOW(),
+         route_distance_m = NULL, route_origin_place_id = NULL, route_computed_at = NULL
+     WHERE id = $1
+     RETURNING *`,
+    [id, result.status, result.place_id]
+  );
+  return updated.rows[0];
+}
+
+/** Guarda la distancia manejando al depósito (caché de 30 días, atada al place_id del depósito). */
+export async function saveRouteDistance(
+  id: string,
+  meters: number,
+  originPlaceId: string
+): Promise<void> {
+  await query(
+    `UPDATE user_addresses
+     SET route_distance_m = $2, route_origin_place_id = $3, route_computed_at = NOW()
+     WHERE id = $1`,
+    [id, meters, originPlaceId]
+  );
 }

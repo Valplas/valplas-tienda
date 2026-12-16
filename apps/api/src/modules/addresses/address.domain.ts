@@ -2,7 +2,13 @@
 
 import * as addressRepository from './address.repository.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
-import { withDeliverability } from '../shipping/shipping-coverage.js';
+import { logger } from '../../infrastructure/logger/index.js';
+import {
+  geocodeAddress,
+  GoogleMapsUnavailableError
+} from '../../infrastructure/external/google-maps/index.js';
+import { annotateDelivery } from '../shipping/address-delivery.js';
+import type { ShippingChannel } from '../shipping/shipping-settings.types.js';
 import type {
   UserAddress,
   UserAddressWithDelivery,
@@ -11,39 +17,82 @@ import type {
   AddressFilters
 } from './address.types.js';
 
+const LOCATION_FIELDS = ['street', 'street_number', 'city', 'province', 'postcode'] as const;
+
 const addressNotFound = () => new AppError('ADDRESS_NOT_FOUND', 'Dirección no encontrada', 404);
 
 /**
- * Las direcciones se guardan aunque ninguna zona cubra su código postal (el cliente puede
- * comprar más adelante o el admin entregar por su cuenta). La cobertura viaja en
- * `is_deliverable` para que el front avise; el checkout la sigue validando al crear el pedido.
+ * Geocodifica y guarda el resultado. Si Google no está disponible la dirección queda en
+ * `pending` (la primera cotización la ubica); cualquier otro error se propaga.
  */
-async function withDelivery(address: UserAddress): Promise<UserAddressWithDelivery> {
-  const [annotated] = await withDeliverability([address]);
+export async function geocodeAndStore(address: UserAddress): Promise<UserAddress> {
+  try {
+    const result = await geocodeAddress({
+      street: address.street,
+      street_number: address.street_number,
+      city: address.city,
+      province: address.province,
+      postcode: address.postcode
+    });
+    return await addressRepository.saveGeocodeResult(
+      address.id,
+      result.status === 'located'
+        ? { status: 'located', place_id: result.placeId }
+        : { status: 'not_found', place_id: null }
+    );
+  } catch (error) {
+    if (error instanceof GoogleMapsUnavailableError) {
+      logger.warn('Geocodificación no disponible: la dirección queda pendiente', {
+        addressId: address.id
+      });
+      return address;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Las direcciones se guardan aunque queden fuera de rango (el cliente puede comprar más adelante
+ * o el admin entregar por su cuenta). `is_deliverable` y `distance_km` salen de datos guardados:
+ * los listados nunca llaman a Google.
+ */
+async function withDelivery(
+  address: UserAddress,
+  channel: ShippingChannel
+): Promise<UserAddressWithDelivery> {
+  const [annotated] = await annotateDelivery([address], channel);
   return annotated;
 }
 
-async function withDeliveryList(result: { addresses: UserAddress[]; total: number }) {
-  return { ...result, addresses: await withDeliverability(result.addresses) };
+async function withDeliveryList(
+  result: { addresses: UserAddress[]; total: number },
+  channel: ShippingChannel
+) {
+  return { ...result, addresses: await annotateDelivery(result.addresses, channel) };
 }
 
 /**
  * Get user's addresses
  */
-export async function getUserAddresses(userId: string, filters: Omit<AddressFilters, 'user_id'>) {
+export async function getUserAddresses(
+  userId: string,
+  filters: Omit<AddressFilters, 'user_id'>,
+  channel: ShippingChannel = 'web'
+) {
   return withDeliveryList(
     await addressRepository.findAddresses({
       ...filters,
       user_id: userId
-    })
+    }),
+    channel
   );
 }
 
 /**
  * Get all addresses (admin only)
  */
-export async function getAllAddresses(filters: AddressFilters) {
-  return withDeliveryList(await addressRepository.findAddresses(filters));
+export async function getAllAddresses(filters: AddressFilters, channel: ShippingChannel = 'web') {
+  return withDeliveryList(await addressRepository.findAddresses(filters), channel);
 }
 
 /**
@@ -52,7 +101,8 @@ export async function getAllAddresses(filters: AddressFilters) {
 export async function getAddressById(
   id: string,
   userId: string,
-  isAdmin: boolean = false
+  isAdmin: boolean = false,
+  channel: ShippingChannel = 'web'
 ): Promise<UserAddressWithDelivery> {
   const address = await addressRepository.findAddressById(id);
 
@@ -65,15 +115,18 @@ export async function getAddressById(
     throw new AppError('ADDRESS_FORBIDDEN', 'No tienes permiso para ver esta dirección', 403);
   }
 
-  return withDelivery(address);
+  return withDelivery(address, channel);
 }
 
 /**
  * Get user's default address
  */
-export async function getDefaultAddress(userId: string): Promise<UserAddressWithDelivery | null> {
+export async function getDefaultAddress(
+  userId: string,
+  channel: ShippingChannel = 'web'
+): Promise<UserAddressWithDelivery | null> {
   const address = await addressRepository.findDefaultAddress(userId);
-  return address ? withDelivery(address) : null;
+  return address ? withDelivery(address, channel) : null;
 }
 
 /**
@@ -81,7 +134,8 @@ export async function getDefaultAddress(userId: string): Promise<UserAddressWith
  */
 export async function createAddress(
   userId: string,
-  data: CreateAddressInput
+  data: CreateAddressInput,
+  channel: ShippingChannel = 'web'
 ): Promise<UserAddressWithDelivery> {
   // If this is the first address, make it default
   const existingCount = await addressRepository.countUserAddresses(userId);
@@ -91,7 +145,7 @@ export async function createAddress(
     ...data,
     is_default: shouldBeDefault
   });
-  return withDelivery(address);
+  return withDelivery(await geocodeAndStore(address), channel);
 }
 
 /**
@@ -101,7 +155,8 @@ export async function updateAddress(
   id: string,
   userId: string,
   data: UpdateAddressInput,
-  isAdmin: boolean = false
+  isAdmin: boolean = false,
+  channel: ShippingChannel = 'web'
 ): Promise<UserAddressWithDelivery> {
   const address = await addressRepository.findAddressById(id);
 
@@ -120,7 +175,12 @@ export async function updateAddress(
     throw new AppError('ADDRESS_UPDATE_FAILED', 'Error al actualizar dirección', 500);
   }
 
-  return withDelivery(updated);
+  // Solo un cambio real de ubicación (el repositorio ya reseteó place_id y la caché) vuelve a Google
+  const locationChanged = LOCATION_FIELDS.some(
+    (field) => data[field] !== undefined && data[field] !== address[field]
+  );
+  const geocoded = locationChanged ? await geocodeAndStore(updated) : updated;
+  return withDelivery(geocoded, channel);
 }
 
 /**
@@ -176,7 +236,8 @@ export async function deleteAddress(
 export async function setDefaultAddress(
   id: string,
   userId: string,
-  isAdmin: boolean = false
+  isAdmin: boolean = false,
+  channel: ShippingChannel = 'web'
 ): Promise<UserAddressWithDelivery> {
   const address = await addressRepository.findAddressById(id);
 
@@ -198,5 +259,5 @@ export async function setDefaultAddress(
     throw new AppError('ADDRESS_UPDATE_FAILED', 'Error al establecer dirección por defecto', 500);
   }
 
-  return withDelivery(updated);
+  return withDelivery(updated, channel);
 }

@@ -1,5 +1,6 @@
 // apps/api/src/modules/users/user.types.ts
 
+import type { GeocodeStatus } from '../addresses/address.types.js';
 export type UserRole = 'owner' | 'admin' | 'driver' | 'customer';
 
 export interface User {
@@ -41,8 +42,14 @@ export interface EmbeddedAddress {
   postcode: string;
   is_default: boolean;
   is_active: boolean;
-  /** Alguna zona activa cubre el CP (lo agrega el domain) */
+  geocode_status: GeocodeStatus;
+  route_distance_m: number | null;
+  route_origin_place_id: string | null;
+  /** Llega como string ISO desde json_build_object */
+  route_computed_at: Date | string | null;
+  /** Entregable y distancia cacheada (los agrega el domain) */
   is_deliverable?: boolean;
+  distance_km?: number | null;
 }
 
 export interface UserWithAddresses extends User {
