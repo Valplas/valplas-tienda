@@ -101,7 +101,7 @@ export async function geocodeAddress(parts: GeocodeAddressParts): Promise<Geocod
     parts.province.trim().toUpperCase() === 'CABA'
       ? 'Ciudad Autónoma de Buenos Aires'
       : parts.province;
-  const address = `${parts.street} ${parts.street_number}, ${parts.city}, ${province}, ${parts.postcode}, Argentina`;
+  const address = `${parts.street} ${parts.street_number}, ${parts.city}, ${province}, Argentina`;
   return geocode(address);
 }
 

@@ -66,8 +66,9 @@ describe('geocodeAddress', () => {
     const url = new URL(fetchMock.mock.calls[0][0] as string);
     expect(url.origin + url.pathname).toBe('https://maps.googleapis.com/maps/api/geocode/json');
     expect(url.searchParams.get('address')).toBe(
-      'Av San Martín 500, General Rodríguez, Buenos Aires, 1748, Argentina'
+      'Av San Martín 500, General Rodríguez, Buenos Aires, Argentina'
     );
+    expect(url.searchParams.get('address')).not.toContain(parts.postcode);
     expect(url.searchParams.get('components')).toBe('country:AR');
     expect(url.searchParams.get('region')).toBe('ar');
     expect(url.searchParams.get('language')).toBe('es');
