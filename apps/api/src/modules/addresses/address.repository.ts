@@ -2,6 +2,7 @@
 
 import type { PoolClient } from 'pg';
 import { query, transaction } from '../../infrastructure/database/client.js';
+import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
 import type {
   GeocodeStatus,
   UserAddress,
@@ -392,6 +393,26 @@ export async function saveRouteDistance(
      SET route_distance_m = $2, route_origin_place_id = $3, route_computed_at = NOW()
      WHERE id = $1 AND place_id = $4 AND deleted_at IS NULL`,
     [id, meters, originPlaceId, destinationPlaceId]
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+/**
+ * Guarda la distancia manejando al depósito para una dirección con ubicación fijada, solo si el
+ * punto sigue siendo el mismo al que se le calculó la ruta. Devuelve si escribió.
+ */
+export async function saveRoutePointDistance(
+  id: string,
+  meters: number,
+  originPlaceId: string,
+  point: GeoPoint
+): Promise<boolean> {
+  const result = await query(
+    `UPDATE user_addresses
+     SET route_distance_m = $2, route_origin_place_id = $3, route_computed_at = NOW()
+     WHERE id = $1 AND geocode_status = 'pinned'
+       AND latitude = $4 AND longitude = $5 AND deleted_at IS NULL`,
+    [id, meters, originPlaceId, point.latitude, point.longitude]
   );
   return (result.rowCount ?? 0) > 0;
 }

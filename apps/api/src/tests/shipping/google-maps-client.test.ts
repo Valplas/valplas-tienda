@@ -7,6 +7,7 @@ vi.mock('../../env.js', () => ({ env: mockEnv }));
 
 import {
   drivingDistanceMeters,
+  drivingDistanceMetersToPoint,
   geocodeAddress,
   geocodeText
 } from '../../infrastructure/external/google-maps/client.js';
@@ -230,5 +231,30 @@ describe('drivingDistanceMeters', () => {
     mockEnv.GOOGLE_MAPS_API_KEY = '';
     expect(await reasonOf(drivingDistanceMeters('o', 'd'))).toBe('missing_key');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('drivingDistanceMetersToPoint', () => {
+  it('sends the point as location.latLng', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ routes: [{ distanceMeters: 5000 }] }));
+    const meters = await drivingDistanceMetersToPoint('depot', {
+      latitude: -34.6037,
+      longitude: -58.3816
+    });
+    expect(meters).toBe(5000);
+    const [, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init.body);
+    expect(body.destination).toEqual({
+      location: { latLng: { latitude: -34.6037, longitude: -58.3816 } }
+    });
+    expect(body.origin).toEqual({ placeId: 'depot' });
+    expect(init.body).not.toContain('test-key');
+  });
+
+  it('returns null without routes', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ routes: [] }));
+    expect(
+      await drivingDistanceMetersToPoint('depot', { latitude: -34.6, longitude: -58.3 })
+    ).toBeNull();
   });
 });

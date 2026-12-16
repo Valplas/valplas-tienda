@@ -3,12 +3,13 @@
 
 import { GoogleMapsUnavailableError } from '../../infrastructure/external/google-maps/errors.js';
 import type {
+  GeoPoint,
   GeocodeAddressParts,
   GeocodeResult
 } from '../../infrastructure/external/google-maps/types.js';
 
 export { GoogleMapsUnavailableError };
-export type { GeocodeAddressParts, GeocodeResult };
+export type { GeoPoint, GeocodeAddressParts, GeocodeResult };
 
 const DEFAULT_DISTANCE_METERS = 1000;
 
@@ -53,6 +54,19 @@ export async function drivingDistanceMeters(
 ): Promise<number | null> {
   googleMapsFake.calls.route++;
   googleMapsFake.lastRoute = { origin: originPlaceId, destination: destinationPlaceId };
+  if (distance === 'unavailable') throw new GoogleMapsUnavailableError('unknown');
+  return distance;
+}
+
+export async function drivingDistanceMetersToPoint(
+  originPlaceId: string,
+  point: GeoPoint
+): Promise<number | null> {
+  googleMapsFake.calls.route++;
+  googleMapsFake.lastRoute = {
+    origin: originPlaceId,
+    destination: `${point.latitude},${point.longitude}`
+  };
   if (distance === 'unavailable') throw new GoogleMapsUnavailableError('unknown');
   return distance;
 }

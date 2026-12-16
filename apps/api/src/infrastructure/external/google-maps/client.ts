@@ -6,7 +6,7 @@
 import { env } from '../../../env.js';
 import { logger } from '../../logger/index.js';
 import { GoogleMapsUnavailableError, type GoogleMapsUnavailableReason } from './errors.js';
-import type { GeocodeAddressParts, GeocodeResult } from './types.js';
+import type { GeoPoint, GeocodeAddressParts, GeocodeResult } from './types.js';
 
 const GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
@@ -109,10 +109,11 @@ export async function geocodeText(text: string): Promise<GeocodeResult> {
   return geocode(text);
 }
 
-/** Metros por ruta en auto; null si Google no encuentra ruta. */
-export async function drivingDistanceMeters(
+type RouteDestination = { placeId: string } | { location: { latLng: GeoPoint } };
+
+async function computeDrivingMeters(
   originPlaceId: string,
-  destinationPlaceId: string
+  destination: RouteDestination
 ): Promise<number | null> {
   const key = getKey();
   const res = await doFetch(ROUTES_URL, {
@@ -124,7 +125,7 @@ export async function drivingDistanceMeters(
     },
     body: JSON.stringify({
       origin: { placeId: originPlaceId },
-      destination: { placeId: destinationPlaceId },
+      destination,
       travelMode: 'DRIVE',
       routingPreference: 'TRAFFIC_UNAWARE',
       computeAlternativeRoutes: false
@@ -135,4 +136,22 @@ export async function drivingDistanceMeters(
   const meters = routes?.[0]?.distanceMeters;
   if (typeof meters !== 'number' || !Number.isFinite(meters) || meters < 0) return null;
   return meters;
+}
+
+/** Metros por ruta en auto; null si Google no encuentra ruta. */
+export async function drivingDistanceMeters(
+  originPlaceId: string,
+  destinationPlaceId: string
+): Promise<number | null> {
+  return computeDrivingMeters(originPlaceId, { placeId: destinationPlaceId });
+}
+
+/** Metros por ruta en auto hasta un punto (ubicación fijada); null si Google no encuentra ruta. */
+export async function drivingDistanceMetersToPoint(
+  originPlaceId: string,
+  point: GeoPoint
+): Promise<number | null> {
+  return computeDrivingMeters(originPlaceId, {
+    location: { latLng: { latitude: point.latitude, longitude: point.longitude } }
+  });
 }

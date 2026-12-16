@@ -6,4 +6,9 @@ export interface GeocodeAddressParts {
   postcode: string;
 }
 
+export interface GeoPoint {
+  latitude: number;
+  longitude: number;
+}
+
 export type GeocodeResult = { status: 'located'; placeId: string } | { status: 'not_found' };

@@ -1,8 +1,10 @@
 import {
   drivingDistanceMeters,
+  drivingDistanceMetersToPoint,
   geocodeText,
   GoogleMapsUnavailableError
 } from '../../infrastructure/external/google-maps/index.js';
+import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
 import { geocodeAndStore } from '../addresses/address.domain.js';
 import * as addressRepository from '../addresses/address.repository.js';
 import type { UserAddress } from '../addresses/address.types.js';
@@ -47,6 +49,15 @@ export async function resolveDepotPlaceId(): Promise<string | null> {
   return result.placeId;
 }
 
+/** Punto fijado de la dirección; null salvo que esté fijada y tenga ambas coordenadas. */
+export function pinnedPoint(
+  address: Pick<UserAddress, 'geocode_status' | 'latitude' | 'longitude'>
+): GeoPoint | null {
+  if (address.geocode_status !== 'pinned') return null;
+  if (address.latitude === null || address.longitude === null) return null;
+  return { latitude: address.latitude, longitude: address.longitude };
+}
+
 function hasValidCache(address: UserAddress, depotPlaceId: string): boolean {
   return (
     address.route_distance_m !== null &&
@@ -62,7 +73,9 @@ async function locate(
 ): Promise<{ address: UserAddress; placeId: string } | null> {
   const located = await geocodeAndStore(address);
   // El guardado condicional devuelve la fila vigente si la dirección se editó en el medio
-  if (!located || !sameLocation(located, address)) throw new AddressChangedError();
+  if (!located || !sameLocation(located, address) || located.geocode_status === 'pinned') {
+    throw new AddressChangedError();
+  }
   if (located.geocode_status === 'not_found') return null;
   if (located.geocode_status !== 'located' || !located.place_id) {
     throw new GoogleMapsUnavailableError('unknown', 'La geocodificación quedó pendiente');
@@ -80,6 +93,17 @@ export async function resolveAddressDistance(
 ): Promise<AddressDistanceResult> {
   const notFound = { ok: false, code: 'ADDRESS_NOT_FOUND' } as const;
   if (address.geocode_status === 'not_found') return notFound;
+
+  const point = pinnedPoint(address);
+  if (point) {
+    if (hasValidCache(address, depotPlaceId)) {
+      return { ok: true, meters: address.route_distance_m as number };
+    }
+    const pinMeters = await drivingDistanceMetersToPoint(depotPlaceId, point);
+    if (pinMeters === null) return notFound;
+    await addressRepository.saveRoutePointDistance(address.id, pinMeters, depotPlaceId, point);
+    return { ok: true, meters: pinMeters };
+  }
 
   let current = address;
   if (current.geocode_status === 'pending' || !current.place_id) {
