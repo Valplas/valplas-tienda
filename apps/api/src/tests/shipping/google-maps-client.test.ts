@@ -10,6 +10,7 @@ import {
   geocodeAddress,
   geocodeText
 } from '../../infrastructure/external/google-maps/client.js';
+import { logger } from '../../infrastructure/logger/index.js';
 import { GoogleMapsUnavailableError } from '../../infrastructure/external/google-maps/errors.js';
 
 const parts = {
@@ -121,9 +122,32 @@ describe('geocodeAddress', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('el error no incluye la clave', async () => {
+  it('ni el error ni el log incluyen la clave', async () => {
+    const spies = [vi.spyOn(logger, 'error'), vi.spyOn(logger, 'warn'), vi.spyOn(logger, 'info')];
     fetchMock.mockResolvedValue(geo('REQUEST_DENIED'));
-    await geocodeAddress(parts).catch((e) => expect(String(e.message)).not.toContain('test-key'));
+    await expect(geocodeAddress(parts)).rejects.toBeInstanceOf(GoogleMapsUnavailableError);
+    await expect(geocodeAddress(parts)).rejects.toSatisfy(
+      (e: Error) => !String(e.message).includes('test-key')
+    );
+    const logged = spies.flatMap((sp) => sp.mock.calls);
+    expect(logged.length).toBeGreaterThan(0);
+    expect(JSON.stringify(logged)).not.toContain('test-key');
+    spies.forEach((sp) => sp.mockRestore());
+  });
+
+  it('aplica timeout de 5 s y pasa la señal a fetch (geocode y routes)', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    fetchMock.mockResolvedValueOnce(geo('OK', 'ROOFTOP'));
+    await geocodeAddress(parts);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ routes: [{ distanceMeters: 1 }] }));
+    await drivingDistanceMeters('o', 'd');
+    expect(timeoutSpy).toHaveBeenCalledTimes(2);
+    expect(timeoutSpy).toHaveBeenNthCalledWith(1, 5000);
+    expect(timeoutSpy).toHaveBeenNthCalledWith(2, 5000);
+    for (const [i, call] of fetchMock.mock.calls.entries()) {
+      expect(call[1].signal).toBe(timeoutSpy.mock.results[i].value);
+    }
+    timeoutSpy.mockRestore();
   });
 });
 

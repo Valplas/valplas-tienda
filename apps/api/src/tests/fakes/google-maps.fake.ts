@@ -21,6 +21,7 @@ export const googleMapsFake = {
     distance = DEFAULT_DISTANCE_METERS;
     googleMapsFake.calls.geocode = 0;
     googleMapsFake.calls.route = 0;
+    googleMapsFake.lastRoute = null;
   },
   setGeocode(result: GeocodeResult | 'unavailable'): void {
     geocodeOverride = result;
@@ -28,7 +29,8 @@ export const googleMapsFake = {
   setDistance(meters: number | null | 'unavailable'): void {
     distance = meters;
   },
-  calls: { geocode: 0, route: 0 }
+  calls: { geocode: 0, route: 0 },
+  lastRoute: null as { origin: string; destination: string } | null
 };
 
 function resolveGeocode(defaultPlaceId: string): GeocodeResult {
@@ -46,10 +48,11 @@ export async function geocodeText(text: string): Promise<GeocodeResult> {
 }
 
 export async function drivingDistanceMeters(
-  _originPlaceId: string,
-  _destinationPlaceId: string
+  originPlaceId: string,
+  destinationPlaceId: string
 ): Promise<number | null> {
   googleMapsFake.calls.route++;
+  googleMapsFake.lastRoute = { origin: originPlaceId, destination: destinationPlaceId };
   if (distance === 'unavailable') throw new GoogleMapsUnavailableError('unknown');
   return distance;
 }
