@@ -21,7 +21,10 @@ import { ApiError } from '@/lib/api';
 import {
   channelShippingSchema,
   MAX_BANDS,
-  parseNumberInput,
+  formatNumberInput,
+  parseIntInput,
+  parseKmInput,
+  parseMoneyInput,
   type ChannelShippingFormData
 } from '@/lib/validations/shipping';
 import {
@@ -43,19 +46,17 @@ interface ChannelShippingFormProps {
   onSaved: (settings: ChannelShippingSettings) => void;
 }
 
-const numToStr = (n: number | null | undefined): string => (n == null ? '' : String(n));
-
 function toFormValues(s: ChannelShippingSettings): ChannelShippingFormData {
   return {
     isActive: s.isActive,
     carrierId: s.carrierId ?? '',
-    pricePerKm: numToStr(s.pricePerKm),
-    maxDistanceKm: numToStr(s.maxDistanceKm),
-    estimatedDaysMin: numToStr(s.estimatedDaysMin),
-    estimatedDaysMax: numToStr(s.estimatedDaysMax),
+    pricePerKm: formatNumberInput(s.pricePerKm),
+    maxDistanceKm: formatNumberInput(s.maxDistanceKm),
+    estimatedDaysMin: formatNumberInput(s.estimatedDaysMin),
+    estimatedDaysMax: formatNumberInput(s.estimatedDaysMax),
     bands: s.freeShippingBands.map((b) => ({
-      maxKm: String(b.maxKm),
-      minAmount: String(b.minAmount)
+      maxKm: formatNumberInput(b.maxKm),
+      minAmount: formatNumberInput(b.minAmount)
     }))
   };
 }
@@ -64,14 +65,14 @@ function toInput(v: ChannelShippingFormData): ChannelShippingInput {
   return {
     is_active: v.isActive,
     carrier_id: v.carrierId || null,
-    price_per_km: parseNumberInput(v.pricePerKm),
-    max_distance_km: parseNumberInput(v.maxDistanceKm),
+    price_per_km: parseMoneyInput(v.pricePerKm),
+    max_distance_km: parseKmInput(v.maxDistanceKm),
     free_shipping_bands: v.bands.map((b) => ({
-      max_km: Number(parseNumberInput(b.maxKm)),
-      min_amount: Number(parseNumberInput(b.minAmount))
+      max_km: Number(parseKmInput(b.maxKm)),
+      min_amount: Number(parseMoneyInput(b.minAmount))
     })),
-    estimated_days_min: parseNumberInput(v.estimatedDaysMin),
-    estimated_days_max: parseNumberInput(v.estimatedDaysMax)
+    estimated_days_min: parseIntInput(v.estimatedDaysMin),
+    estimated_days_max: parseIntInput(v.estimatedDaysMax)
   };
 }
 

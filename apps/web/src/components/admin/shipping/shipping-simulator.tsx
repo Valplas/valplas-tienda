@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatKm, formatPriceCompact } from '@/lib/formatters';
-import { parseNumberInput } from '@/lib/validations/shipping';
+import { parseMoneyInput } from '@/lib/validations/shipping';
 import {
   simulateShipping,
   type ShippingChannel,
@@ -26,7 +26,7 @@ export function ShippingSimulator({ channel }: ShippingSimulatorProps) {
   const [loading, setLoading] = useState(false);
 
   const handleSimulate = async () => {
-    const amount = parseNumberInput(subtotal);
+    const amount = parseMoneyInput(subtotal);
     if (addressText.trim().length < 5) {
       setFieldError('Ingresá una dirección completa (calle, número y localidad)');
       return;
