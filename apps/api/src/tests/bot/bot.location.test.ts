@@ -137,6 +137,34 @@ describe('bot: PUT /customers/:id/addresses/:addressId/location', () => {
     });
   });
 
+  it('rejects an inactive address and leaves the row unchanged', async () => {
+    await query('UPDATE user_addresses SET is_active = false WHERE id = $1', [addressId]);
+
+    const { status, body } = await call('PUT', url(), POINT);
+
+    expect(status).toBe(400);
+    expect(body.error.code).toBe('INVALID_SHIPPING_ADDRESS');
+    expect(await row(addressId)).toMatchObject({
+      geocode_status: 'not_found',
+      latitude: null,
+      longitude: null
+    });
+  });
+
+  it('rejects a pending address and leaves the row unchanged', async () => {
+    await query("UPDATE user_addresses SET geocode_status = 'pending' WHERE id = $1", [addressId]);
+
+    const { status, body } = await call('PUT', url(), POINT);
+
+    expect(status).toBe(400);
+    expect(body.error.code).toBe('LOCATION_NOT_NEEDED');
+    expect(await row(addressId)).toMatchObject({
+      geocode_status: 'pending',
+      latitude: null,
+      longitude: null
+    });
+  });
+
   it('rejects a located address', async () => {
     await query('UPDATE user_addresses SET geocode_status = $2, place_id = $3 WHERE id = $1', [
       addressId,
@@ -225,6 +253,26 @@ describe('bot: PUT /customers/:id/addresses/:addressId/location', () => {
       expect(status).toBe(200);
       expect(body.data.shipping.options).toHaveLength(1);
       expect(googleMapsFake.lastRoute?.destination).toBe(`${POINT.latitude},${POINT.longitude}`);
+    });
+
+    it('re-pinning then quoting routes to the new point', async () => {
+      const quote = () =>
+        call('POST', '/quote', {
+          customer_id: customerId,
+          shipping_address_id: addressId,
+          items: [{ product_id: tier.productId, price_list_id: tier.priceListId, quantity: 1 }]
+        });
+      await call('PUT', url(), POINT);
+      expect((await quote()).status).toBe(200);
+      const routesBefore = googleMapsFake.calls.route;
+      const next = { latitude: -34.61, longitude: -58.39 };
+
+      expect((await call('PUT', url(), next)).status).toBe(200);
+      const { status } = await quote();
+
+      expect(status).toBe(200);
+      expect(googleMapsFake.calls.route).toBeGreaterThan(routesBefore);
+      expect(googleMapsFake.lastRoute?.destination).toBe(`${next.latitude},${next.longitude}`);
     });
   });
 });

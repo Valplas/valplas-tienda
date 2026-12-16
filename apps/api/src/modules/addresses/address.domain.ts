@@ -156,6 +156,7 @@ export async function pinAddress(
 
   const pinned = await addressRepository.saveAddressPin(addressId, userId, point);
   if (!pinned) throw notNeeded();
+  logger.info('Dirección ubicada con punto de WhatsApp', { addressId, userId });
   return withDelivery(pinned, channel);
 }
 
