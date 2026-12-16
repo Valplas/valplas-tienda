@@ -2,6 +2,9 @@
 // ENUMS
 // ============================================================================
 
+/** Estado de ubicación de una dirección; 'pinned' = punto compartido por WhatsApp */
+export type GeocodeStatus = 'pending' | 'located' | 'not_found' | 'pinned';
+
 export enum UserRole {
   OWNER = 'owner',
   ADMIN = 'admin',
@@ -71,7 +74,7 @@ export interface Address {
   postcode: string;
   isDefault: boolean;
   /** Estado de la ubicación en el mapa (solo lectura, lo resuelve la API) */
-  geocodeStatus?: 'pending' | 'located' | 'not_found';
+  geocodeStatus?: GeocodeStatus;
   /** false si no se pudo ubicar o está fuera del alcance de reparto */
   isDeliverable?: boolean;
   /** Distancia al depósito guardada, si ya se calculó */

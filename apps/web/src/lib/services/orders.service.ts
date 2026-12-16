@@ -54,6 +54,9 @@ export interface Order {
   /** Distancia cobrada (km); null si el pedido no se cotizó por km */
   shippingDistanceKm?: number | null;
   shippingPricePerKm?: number | null;
+  /** Punto de entrega compartido por WhatsApp; null si no hay */
+  shippingLatitude?: number | null;
+  shippingLongitude?: number | null;
   shippingFreeFrom?: number | null;
   total: number;
   paymentMethod: string;

@@ -1,3 +1,5 @@
+import type { GeocodeStatus } from '@/types';
+
 /**
  * Formatea un numero como precio en pesos argentinos
  * @param amount - Monto a formatear
@@ -156,12 +158,17 @@ export function formatEstimatedDays(min: number | null, max: number | null): str
   return `llega en ${days} ${days === 1 ? 'día' : 'días'}`;
 }
 
+/** URL de Google Maps para abrir un punto exacto */
+export function googleMapsPointUrl(latitude: number, longitude: number): string {
+  return `https://www.google.com/maps?q=${latitude},${longitude}`;
+}
+
 /**
  * Aviso por ubicación de una dirección (solo con datos guardados, sin llamar a Google).
  * Devuelve null si no hay nada que avisar.
  */
 export function getAddressLocationWarning(address: {
-  geocodeStatus?: 'pending' | 'located' | 'not_found';
+  geocodeStatus?: GeocodeStatus;
   isDeliverable?: boolean;
   distanceKm?: number | null;
 }): string | null {

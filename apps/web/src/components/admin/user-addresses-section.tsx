@@ -104,6 +104,9 @@ export function UserAddressesSection({ userId, userName }: UserAddressesSectionP
                   {addr.alias}
                   {addr.isDefault && <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />}
                   {addr.isDeliverable === false && <Badge variant="warning">Sin envíos</Badge>}
+                  {addr.geocodeStatus === 'pinned' && (
+                    <Badge variant="secondary">Ubicada con punto de WhatsApp</Badge>
+                  )}
                 </div>
                 <div className="text-muted-foreground">
                   {addr.street} {addr.streetNumber}

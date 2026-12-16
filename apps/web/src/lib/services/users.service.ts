@@ -1,7 +1,7 @@
 // apps/web/src/lib/services/users.service.ts
 
 import { get, post, patch, del } from '../api';
-import { UserRole } from '@/types';
+import { UserRole, type GeocodeStatus } from '@/types';
 
 export interface AdminUser {
   id: string;
@@ -32,7 +32,7 @@ export interface AdminUserWithAddresses extends AdminUser {
     postcode: string;
     isDefault: boolean;
     isActive: boolean;
-    geocodeStatus: 'pending' | 'located' | 'not_found';
+    geocodeStatus: GeocodeStatus;
     /** Distancia en km desde el depósito (null si todavía no se calculó) */
     distanceKm: number | null;
     isDeliverable?: boolean;

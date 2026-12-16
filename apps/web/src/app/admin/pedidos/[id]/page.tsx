@@ -36,7 +36,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowLeft, Package, Pencil, Printer, User, MapPin, CreditCard, Truck } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/utils';
-import { formatShippingBreakdown } from '@/lib/formatters';
+import { formatShippingBreakdown, googleMapsPointUrl } from '@/lib/formatters';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dayjs from 'dayjs';
@@ -221,6 +221,20 @@ export default function PedidoDetailPage({
                 <div className="text-sm text-muted-foreground">
                   {shippingAddress.city}, {shippingAddress.province} ({shippingAddress.postcode})
                 </div>
+                {order.shippingLatitude != null && order.shippingLongitude != null && (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                    <span>Ubicación enviada por WhatsApp</span>
+                    <a
+                      href={googleMapsPointUrl(order.shippingLatitude, order.shippingLongitude)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-primary hover:underline"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      Ver en Google Maps
+                    </a>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-sm text-muted-foreground">Sin información de dirección</div>

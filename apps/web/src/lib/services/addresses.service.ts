@@ -2,6 +2,7 @@
 
 import { get, post, patch, del } from '../api';
 import type { ApiResponse } from '../api';
+import type { GeocodeStatus } from '@/types';
 
 export interface Address {
   id: string;
@@ -18,7 +19,7 @@ export interface Address {
   isDefault: boolean;
   isActive: boolean;
   /** Ubicación en el mapa: 'pending' hasta la primera cotización. */
-  geocodeStatus: 'pending' | 'located' | 'not_found';
+  geocodeStatus: GeocodeStatus;
   /** false si no se pudo ubicar o está fuera del alcance. La dirección se guarda igual. */
   isDeliverable: boolean;
   /** Distancia al depósito guardada (null si todavía no se calculó). */
