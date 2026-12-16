@@ -625,10 +625,13 @@ export function buildAdminEditNote(params: {
   newShippingCost: number | null;
   /** Km cobrados en la recotización por distancia */
   newDistanceKm?: number | null;
+  /** El punto de entrega (pin de WhatsApp) cambió */
+  pointChanged?: boolean;
 }): string {
   const parts = ['Pedido editado por administrador'];
   if (params.newAddress) {
     parts.push(`Dirección: ${params.previousAddress} → ${params.newAddress}`);
+    if (params.pointChanged) parts.push('Punto de entrega actualizado');
     if (params.newShippingCost !== null) {
       const diff = Math.round((params.newShippingCost - params.currentShippingCost) * 100) / 100;
       const diffText =
@@ -714,9 +717,14 @@ export async function updateAdminOrder(
       : null;
 
   // Cambio real: otra dirección, o la misma con datos corregidos desde el backoffice
+  const pointChanged =
+    (shippingPoint?.latitude ?? null) !== order.shipping_latitude ||
+    (shippingPoint?.longitude ?? null) !== order.shipping_longitude;
   const addressChanged =
     address !== null &&
-    (address.id !== order.shipping_address_id || !sameShippingSnapshot(snapshot, order));
+    (address.id !== order.shipping_address_id ||
+      !sameShippingSnapshot(snapshot, order) ||
+      pointChanged);
 
   // Carrier externo (ej: Andreani): el envío ya está generado con esa dirección
   const carrier = order.shipping_carrier_id
@@ -828,6 +836,7 @@ export async function updateAdminOrder(
       history_note: buildAdminEditNote({
         previousAddress: formatOrderAddress(order),
         newAddress: addressChanged ? formatOrderAddress(snapshot) : null,
+        pointChanged: addressChanged && pointChanged,
         carrierName: requote?.carrier_name ?? carrier?.name ?? null,
         currentShippingCost,
         newShippingCost,

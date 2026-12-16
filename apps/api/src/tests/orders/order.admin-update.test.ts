@@ -221,6 +221,12 @@ describe('updateAdminOrder', () => {
         userId
       );
 
+      const before = await query<{ shipping_latitude: number | null }>(
+        'SELECT shipping_latitude FROM orders WHERE id = $1',
+        [orderId]
+      );
+      expect(before.rows[0].shipping_latitude).not.toBeNull();
+
       const updated = await orderDomain.updateAdminOrder(
         orderId,
         { shipping_address_id: addressC, items: items() },
@@ -242,6 +248,45 @@ describe('updateAdminOrder', () => {
 
       expect(updated.shipping_latitude).toBe(-34.6037);
       expect(updated.shipping_longitude).toBe(-58.3816);
+    });
+
+    it('re-pinned address with same id and text counts as an address change', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+      await query('UPDATE user_addresses SET latitude = -34.7, longitude = -58.5 WHERE id = $1', [
+        addressB
+      ]);
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items(), shipping_cost_mode: 'recalculate' },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.7);
+      expect(updated.shipping_longitude).toBe(-58.5);
+      expect(await lastHistoryNote()).toMatch(/Punto de entrega actualizado/);
+    });
+
+    it('unchanged pin with same address is not an address change', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      await expect(
+        orderDomain.updateAdminOrder(
+          orderId,
+          { shipping_address_id: addressB, items: items(), shipping_cost_mode: 'recalculate' },
+          userId
+        )
+      ).rejects.toMatchObject({ code: 'SHIPPING_COST_NOT_RECALCULABLE' });
     });
 
     it('editing items only keeps the point', async () => {
