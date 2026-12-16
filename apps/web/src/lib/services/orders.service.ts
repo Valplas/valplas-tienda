@@ -51,6 +51,10 @@ export interface Order {
   status: OrderStatus;
   subtotal: number;
   shippingCost: number;
+  /** Distancia cobrada (km); null si el pedido no se cotizó por km */
+  shippingDistanceKm?: number | null;
+  shippingPricePerKm?: number | null;
+  shippingFreeFrom?: number | null;
   total: number;
   paymentMethod: string;
   paymentId: string | null;

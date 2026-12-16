@@ -1,28 +1,17 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  Plus,
-  MapPin,
-  Star,
-  Trash2,
-  Loader2,
-  AlertTriangle,
-  ExternalLink,
-  Pencil
-} from 'lucide-react';
+import { Plus, MapPin, Star, Trash2, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
-import { getShippingZonesAdmin } from '@/lib/services/shipping-admin.service';
 import {
   type Address,
   getAdminUserAddresses,
   deleteAddress
 } from '@/lib/services/addresses.service';
-import { AdminAddressForm, openShippingAdmin } from '@/components/admin/admin-address-form';
+import { AdminAddressForm } from '@/components/admin/admin-address-form';
 
 interface UserAddressesSectionProps {
   userId: string;
@@ -36,8 +25,6 @@ export function UserAddressesSection({ userId, userName }: UserAddressesSectionP
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [formTarget, setFormTarget] = useState<FormTarget>(null);
-  // null = todavía no se chequeó. Sin zonas activas la dirección se guarda pero no hay envíos web.
-  const [zonesMissing, setZonesMissing] = useState<boolean | null>(null);
 
   const loadAddresses = useCallback(async () => {
     setIsLoading(true);
@@ -55,14 +42,8 @@ export function UserAddressesSection({ userId, userName }: UserAddressesSectionP
     loadAddresses();
   }, [loadAddresses]);
 
-  const openForm = async (target: 'new' | Address) => {
+  const openForm = (target: 'new' | Address) => {
     setFormTarget(target);
-    try {
-      const { total } = await getShippingZonesAdmin({ isActive: true, limit: 1 });
-      setZonesMissing(total === 0);
-    } catch {
-      // Solo informativo: la dirección se guarda igual
-    }
   };
 
   const handleSaved = async () => {
@@ -164,22 +145,6 @@ export function UserAddressesSection({ userId, userName }: UserAddressesSectionP
       {/* Add / edit address form */}
       {formTarget && (
         <div className="space-y-3">
-          {zonesMissing && (
-            <Alert variant="warning">
-              <AlertTriangle className="h-4 w-4" />
-              <AlertTitle>No hay zonas de envío configuradas</AlertTitle>
-              <AlertDescription className="space-y-2">
-                <p>
-                  La dirección se guarda igual, pero hasta que configures una zona activa no se
-                  pueden hacer envíos web a ningún código postal.
-                </p>
-                <Button type="button" size="sm" variant="outline" onClick={openShippingAdmin}>
-                  Configurar envíos
-                  <ExternalLink className="ml-1 h-3.5 w-3.5" />
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
           <AdminAddressForm
             key={formTarget === 'new' ? 'new' : formTarget.id}
             userId={userId}

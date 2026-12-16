@@ -239,29 +239,6 @@ export interface Cart {
 // SHIPPING
 // ============================================================================
 
-export interface ShippingZone {
-  id: string;
-  name: string;
-  province: string;
-  postcodes: string[]; // e.g., ["1000-1999", "2000-2500"]
-  excludedPostcodes?: string[]; // CPs específicos excluidos
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ShippingRate {
-  id: string;
-  zoneId: string;
-  carrierName: string; // "Valplas Express", "Andreani", etc.
-  minAmount: number; // Monto mínimo del carrito
-  cost: number;
-  estimatedDays: number;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface ShippingOption {
   carrierId: string;
   carrierName: string;
@@ -484,6 +461,7 @@ export interface StoreInfo {
   contactPhone: string | null;
   contactEmail: string | null;
   additionalInfo: string | null;
+  shippingPolicy: string | null;
   updatedAt: string | null;
 }
 
@@ -504,4 +482,5 @@ export interface StoreInfoPayload {
   contact_phone: string | null;
   contact_email: string | null;
   additional_info: string | null;
+  shipping_policy: string | null;
 }

@@ -89,3 +89,36 @@ export function parsePriceInput(value: string): number {
   if (isNaN(pesos)) return 0;
   return Math.round(pesos * 100) / 100;
 }
+
+/** Km con formato es-AR y hasta 1 decimal: 300 → "300", 18.1 → "18,1". */
+export function formatKm(km: number): string {
+  return new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(km);
+}
+
+/** Monto en ARS sin decimales cuando es entero: 2000 → "$2.000", 2000.5 → "$2.000,50". */
+export function formatPriceCompact(amount: number): string {
+  const whole = Number.isInteger(amount);
+  return new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS',
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2
+  }).format(amount);
+}
+
+/** "18,1 km × $2.000/km · gratis desde $55.000" (omite lo que el pedido no tenga). */
+export function formatShippingBreakdown(order: {
+  shippingDistanceKm?: number | null;
+  shippingPricePerKm?: number | null;
+  shippingFreeFrom?: number | null;
+}): string {
+  if (order.shippingDistanceKm == null) return '';
+  let text = `${formatKm(order.shippingDistanceKm)} km`;
+  if (order.shippingPricePerKm != null) {
+    text += ` × ${formatPriceCompact(order.shippingPricePerKm)}/km`;
+  }
+  if (order.shippingFreeFrom != null) {
+    text += ` · gratis desde ${formatPriceCompact(order.shippingFreeFrom)}`;
+  }
+  return text;
+}

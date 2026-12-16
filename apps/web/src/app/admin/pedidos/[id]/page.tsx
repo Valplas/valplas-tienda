@@ -36,6 +36,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowLeft, Package, Pencil, Printer, User, MapPin, CreditCard, Truck } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/utils';
+import { formatShippingBreakdown } from '@/lib/formatters';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dayjs from 'dayjs';
@@ -331,6 +332,11 @@ export default function PedidoDetailPage({
                 {order.shippingCost === 0 ? 'Gratis' : formatCurrency(order.shippingCost)}
               </span>
             </div>
+            {order.shippingDistanceKm != null && (
+              <p className="text-xs text-muted-foreground text-right">
+                {formatShippingBreakdown(order)}
+              </p>
+            )}
             <div className="flex justify-between text-lg font-bold pt-2 border-t">
               <span>Total:</span>
               <span>{formatCurrency(order.total)}</span>
