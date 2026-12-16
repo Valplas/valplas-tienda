@@ -80,6 +80,62 @@ describe('geocodificación al guardar direcciones', () => {
   });
 });
 
+describe('dirección ubicada con punto (pinned)', () => {
+  async function pinnedAddress() {
+    const user = await createTestUser();
+    const address = await newAddress(user.id);
+    await query(
+      `UPDATE user_addresses SET geocode_status = 'pinned', latitude = -34.6037,
+         longitude = -58.3816, place_id = NULL WHERE id = $1`,
+      [address.id]
+    );
+    return { user, address };
+  }
+
+  it('editing the street of a pinned address clears the point and re-geocodes', async () => {
+    const { user, address } = await pinnedAddress();
+    const before = googleMapsFake.calls.geocode;
+    const updated = await addressDomain.updateAddress(address.id, user.id, {
+      street: 'Av. Nueva'
+    });
+    expect(googleMapsFake.calls.geocode).toBe(before + 1);
+    expect(updated.latitude).toBeNull();
+    expect(updated.longitude).toBeNull();
+    expect(updated.geocode_status).toBe('located');
+  });
+
+  it('editing floor or notes of a pinned address keeps the point', async () => {
+    const { user, address } = await pinnedAddress();
+    const before = googleMapsFake.calls.geocode;
+    const updated = await addressDomain.updateAddress(address.id, user.id, {
+      floor: '3',
+      notes: 'Timbre roto'
+    });
+    expect(googleMapsFake.calls.geocode).toBe(before);
+    expect(updated.geocode_status).toBe('pinned');
+    expect(updated.latitude).toBe(-34.6037);
+    expect(updated.longitude).toBe(-58.3816);
+  });
+
+  it('a geocode result does not overwrite a pinned address', async () => {
+    const { address } = await pinnedAddress();
+    const snapshot = {
+      street: address.street,
+      street_number: address.street_number,
+      city: address.city,
+      province: address.province,
+      postcode: address.postcode
+    };
+    const result = await addressRepository.saveGeocodeResult(address.id, snapshot, {
+      status: 'located',
+      place_id: 'x'
+    });
+    expect(result.geocode_status).toBe('pinned');
+    expect(result.latitude).toBe(-34.6037);
+    expect(result.longitude).toBe(-58.3816);
+  });
+});
+
 describe('annotateDelivery', () => {
   const base = {
     geocode_status: 'located',

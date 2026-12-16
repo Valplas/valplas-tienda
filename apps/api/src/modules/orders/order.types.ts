@@ -38,6 +38,9 @@ export interface Order {
   shipping_distance_km: number | null;
   shipping_price_per_km: number | null;
   shipping_free_from: number | null;
+  /** Punto de envío (dirección ubicada con la ubicación de WhatsApp); null si se ubicó con Google. */
+  shipping_latitude: number | null;
+  shipping_longitude: number | null;
   total: number;
   shipping_address_id: string | null;
   // Denormalized shipping address snapshot

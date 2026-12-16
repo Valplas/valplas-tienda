@@ -156,6 +156,8 @@ const RESET_GEOCODING = [
   'place_id = NULL',
   "geocode_status = 'pending'",
   'geocoded_at = NULL',
+  'latitude = NULL',
+  'longitude = NULL',
   'route_distance_m = NULL',
   'route_origin_place_id = NULL',
   'route_computed_at = NULL'
@@ -355,7 +357,7 @@ export async function saveGeocodeResult(
     `UPDATE user_addresses
      SET geocode_status = $2, place_id = $3, geocoded_at = NOW(),
          route_distance_m = NULL, route_origin_place_id = NULL, route_computed_at = NULL
-     WHERE id = $1 AND deleted_at IS NULL
+     WHERE id = $1 AND deleted_at IS NULL AND geocode_status <> 'pinned'
        AND street = $4 AND street_number = $5 AND city = $6 AND province = $7 AND postcode = $8
      RETURNING *`,
     [

@@ -1,6 +1,6 @@
 // apps/api/src/modules/addresses/address.types.ts
 
-export type GeocodeStatus = 'pending' | 'located' | 'not_found';
+export type GeocodeStatus = 'pending' | 'located' | 'not_found' | 'pinned';
 
 export interface UserAddress {
   id: string;
