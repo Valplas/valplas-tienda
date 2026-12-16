@@ -5,45 +5,91 @@ import * as shippingController from './shipping.controller.js';
 import { validate } from '../../shared/middleware/validation.middleware.js';
 import { authMiddleware, requireRole } from '../../shared/middleware/auth.middleware.js';
 import {
-  createShippingZoneSchema,
-  updateShippingZoneSchema,
   createShippingCarrierSchema,
   updateShippingCarrierSchema,
-  createShippingRateSchema,
-  updateShippingRateSchema,
   getShippingQuoteSchema,
-  listShippingZonesSchema,
-  listShippingCarriersSchema,
-  listShippingRatesSchema
+  listShippingCarriersSchema
 } from './shipping.validators.js';
 
 const router = Router();
 
-// ============= PUBLIC ROUTES =============
+// ============= QUOTE (authenticated) / PUBLIC ROUTES =============
 
 /**
  * @swagger
  * /api/shipping/quote:
  *   get:
- *     summary: Get shipping quotes
+ *     summary: Cotizar el envío a una dirección (por km desde el depósito)
+ *     description: >
+ *       Un cliente solo puede cotizar sus propias direcciones activas y el canal es siempre `web`.
+ *       `admin`/`owner` pueden cotizar cualquier dirección y elegir `channel`.
+ *       Si no se puede cotizar responde 200 con `options: []` y `error` con uno de:
+ *       SHIPPING_NOT_CONFIGURED, ADDRESS_NOT_LOCATED, OUT_OF_RANGE, SHIPPING_UNAVAILABLE.
  *     tags: [Shipping]
+ *     security:
+ *       - bearerAuth: []
  *     parameters:
  *       - in: query
- *         name: postcode
+ *         name: address_id
  *         required: true
  *         schema:
  *           type: string
+ *           format: uuid
  *       - in: query
  *         name: cart_total
  *         required: true
  *         schema:
  *           type: number
+ *           minimum: 0
+ *       - in: query
+ *         name: channel
+ *         description: Solo admin/owner; para el resto se ignora (siempre web)
+ *         schema:
+ *           type: string
+ *           enum: [web, bot]
  *     responses:
  *       200:
- *         description: Shipping quotes
+ *         description: Opción de envío (0 o 1) y error de cotización, si lo hay
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     options:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           carrierId: { type: string, format: uuid }
+ *                           carrierName: { type: string }
+ *                           pricingMode: { type: string, enum: [per_km] }
+ *                           pricePerKm: { type: number }
+ *                           distanceKm: { type: number }
+ *                           freeShippingFrom: { type: number, nullable: true }
+ *                           price: { type: number }
+ *                           estimatedDaysMin: { type: integer, nullable: true }
+ *                           estimatedDaysMax: { type: integer, nullable: true }
+ *                     error:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         code:
+ *                           type: string
+ *                           enum: [SHIPPING_NOT_CONFIGURED, ADDRESS_NOT_LOCATED, OUT_OF_RANGE, SHIPPING_UNAVAILABLE]
+ *                         message: { type: string }
+ *       401:
+ *         description: No autenticado
+ *       404:
+ *         description: ADDRESS_NOT_FOUND (inexistente, inactiva o ajena)
  */
 router.get(
   '/quote',
+  authMiddleware,
   validate(getShippingQuoteSchema, 'query'),
   shippingController.getShippingQuote
 );
@@ -74,45 +120,6 @@ router.get(
 );
 
 // ============= ADMIN ROUTES =============
-
-// Shipping Zones (Admin only)
-router.get(
-  '/zones',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  validate(listShippingZonesSchema, 'query'),
-  shippingController.getAllZones
-);
-
-router.get(
-  '/zones/:id',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  shippingController.getZoneById
-);
-
-router.post(
-  '/zones',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  validate(createShippingZoneSchema, 'body'),
-  shippingController.createZone
-);
-
-router.patch(
-  '/zones/:id',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  validate(updateShippingZoneSchema, 'body'),
-  shippingController.updateZone
-);
-
-router.delete(
-  '/zones/:id',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  shippingController.deleteZone
-);
 
 // Shipping Carriers (Admin only)
 router.get(
@@ -151,45 +158,6 @@ router.delete(
   authMiddleware,
   requireRole(['admin', 'owner']),
   shippingController.deleteCarrier
-);
-
-// Shipping Rates (Admin only)
-router.get(
-  '/rates',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  validate(listShippingRatesSchema, 'query'),
-  shippingController.getAllRates
-);
-
-router.get(
-  '/rates/:id',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  shippingController.getRateById
-);
-
-router.post(
-  '/rates',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  validate(createShippingRateSchema, 'body'),
-  shippingController.createRate
-);
-
-router.patch(
-  '/rates/:id',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  validate(updateShippingRateSchema, 'body'),
-  shippingController.updateRate
-);
-
-router.delete(
-  '/rates/:id',
-  authMiddleware,
-  requireRole(['admin', 'owner']),
-  shippingController.deleteRate
 );
 
 export default router;

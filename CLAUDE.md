@@ -415,10 +415,10 @@ user_addresses (
 
 ### Envíos
 
-1. Zona determinada por código postal
-2. CP puede estar excluido de zona (no entregan)
-3. Una zona puede tener múltiples carriers
-4. Tarifa según monto del carrito y carrier
+1. Precio por km desde el depósito, configurable por canal (web / bot)
+2. Tramos de envío gratis según el monto del carrito, por canal
+3. Distancia por ruta real (Google Geocoding + Routes), no en línea recta
+4. Configuración en `/admin/envios`; las zonas y tarifas por CP ya no existen
 5. Andreani: cotización en tiempo real (Iteración 2)
 
 ### Pedidos

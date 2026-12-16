@@ -18,20 +18,9 @@ vi.mock('../../modules/addresses/address.repository.js', () => ({
   saveGeocodeResult: vi.fn()
 }));
 
-vi.mock('../../modules/shipping/shipping.repository.js', () => ({
-  findActiveZones: vi.fn(),
-  countActiveZones: vi.fn()
-}));
-
 import * as addressDomain from '../../modules/addresses/address.domain.js';
 import * as addressRepository from '../../modules/addresses/address.repository.js';
-import * as shippingRepository from '../../modules/shipping/shipping.repository.js';
-import {
-  zoneCoversPostcode,
-  withDeliverability
-} from '../../modules/shipping/shipping-coverage.js';
 import type { CreateAddressInput, UserAddress } from '../../modules/addresses/address.types.js';
-import type { ShippingZone } from '../../modules/shipping/shipping.types.js';
 
 const USER_ID = 'user-1';
 const INPUT = {
@@ -53,44 +42,11 @@ const ADDRESS = {
 } as UserAddress;
 const NOT_FOUND = { ...ADDRESS, geocode_status: 'not_found' } as UserAddress;
 
-const zone = (excluded: string[] = []) =>
-  ({ id: `zone-${excluded.join('-')}`, excluded_postcodes: excluded }) as ShippingZone;
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(addressRepository.countUserAddresses).mockResolvedValue(0);
   vi.mocked(addressRepository.createAddress).mockResolvedValue(ADDRESS);
   vi.mocked(addressRepository.saveGeocodeResult).mockResolvedValue(ADDRESS);
-  vi.mocked(shippingRepository.findActiveZones).mockResolvedValue([zone()]);
-});
-
-describe('zoneCoversPostcode', () => {
-  it('una zona activa sirve el CP salvo que lo excluya', () => {
-    expect(zoneCoversPostcode(zone(), '1414')).toBe(true);
-    expect(zoneCoversPostcode(zone(['1414']), '1414')).toBe(false);
-    expect(
-      zoneCoversPostcode({ excluded_postcodes: null } as unknown as ShippingZone, '1414')
-    ).toBe(true);
-  });
-});
-
-describe('withDeliverability', () => {
-  it('marca cada dirección con una sola query de zonas', async () => {
-    vi.mocked(shippingRepository.findActiveZones).mockResolvedValue([zone(['9999'])]);
-    const result = await withDeliverability([
-      { id: 'a', postcode: '1414' },
-      { id: 'b', postcode: '9999' },
-      { id: 'c', postcode: '1043' }
-    ]);
-
-    expect(result.map((a) => a.is_deliverable)).toEqual([true, false, true]);
-    expect(shippingRepository.findActiveZones).toHaveBeenCalledTimes(1);
-  });
-
-  it('sin direcciones no consulta zonas', async () => {
-    await expect(withDeliverability([])).resolves.toEqual([]);
-    expect(shippingRepository.findActiveZones).not.toHaveBeenCalled();
-  });
 });
 
 describe('createAddress', () => {
@@ -159,8 +115,6 @@ describe('getUserAddresses', () => {
       addresses: [ADDRESS, { ...NOT_FOUND, id: 'addr-2' }],
       total: 2
     });
-    vi.mocked(shippingRepository.findActiveZones).mockResolvedValue([zone(['9999'])]);
-
     const result = await addressDomain.getUserAddresses(USER_ID, {});
 
     expect(result.total).toBe(2);

@@ -316,7 +316,7 @@ router.post(
  *       200:
  *         description: Pedido actualizado (total = subtotal + costo de envío)
  *       400:
- *         description: ORDER_NOT_EDITABLE, INVALID_SHIPPING_ADDRESS, SHIPPING_ADDRESS_LOCKED (carrier externo), SHIPPING_COST_NOT_RECALCULABLE, SHIPPING_RATE_NOT_FOUND
+ *         description: ORDER_NOT_EDITABLE, INVALID_SHIPPING_ADDRESS, SHIPPING_ADDRESS_LOCKED (carrier externo), SHIPPING_COST_NOT_RECALCULABLE, y errores de cotización por distancia (SHIPPING_NOT_CONFIGURED, OUT_OF_RANGE, ADDRESS_NOT_LOCATED, SHIPPING_UNAVAILABLE)
  */
 router.patch(
   '/admin/:id',
