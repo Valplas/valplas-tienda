@@ -22,7 +22,7 @@ async function expectDbError(
   } catch (e) {
     if (e !== ROLLBACK) throw e;
   }
-  return caught as { code?: string } | undefined;
+  return caught as { code?: string; constraint?: string } | undefined;
 }
 
 describe('migration 062 distance shipping schema', () => {
@@ -68,16 +68,25 @@ describe('migration 062 distance shipping schema', () => {
 
   it('rejects an unknown channel', async () => {
     const err = await expectDbError((c) =>
-      c.query('INSERT INTO shipping_channel_settings (channel) VALUES (\'tienda\')')
+      c.query("INSERT INTO shipping_channel_settings (channel) VALUES ('tienda')")
     );
     expect(err?.code).toBe('23514');
+    expect(err?.constraint).toBe('shipping_channel_settings_channel_check');
   });
 
   it('rejects an active row without price', async () => {
     const err = await expectDbError((c) =>
-      c.query('UPDATE shipping_channel_settings SET price_per_km = NULL WHERE channel = \'bot\'')
+      c.query("UPDATE shipping_channel_settings SET price_per_km = NULL WHERE channel = 'bot'")
     );
     expect(err?.code).toBe('23514');
+    expect(err?.constraint).toBe('shipping_channel_settings_active_requires_config');
+  });
+
+  it('enables row level security on shipping_channel_settings', async () => {
+    const { rows } = await query<{ relrowsecurity: boolean }>(
+      'SELECT relrowsecurity FROM pg_class WHERE oid = \'public.shipping_channel_settings\'::regclass'
+    );
+    expect(rows[0].relrowsecurity).toBe(true);
   });
 
   it('defaults new addresses to pending', async () => {
