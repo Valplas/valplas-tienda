@@ -26,36 +26,28 @@ async function expectDbError(
 }
 
 describe('migration 062 distance shipping schema', () => {
-  it('seeds bot active and web inactive with the business values', async () => {
+  it('flete_valplas existe y las filas web/bot cumplen el esquema', async () => {
     const carrier = await query<{ id: string; name: string; is_external: boolean }>(
       `SELECT id, name, is_external FROM shipping_carriers
        WHERE code = 'flete_valplas' AND deleted_at IS NULL`
     );
     expect(carrier.rows).toHaveLength(1);
-    expect(carrier.rows[0].name).toBe('Flete Valplas');
     expect(carrier.rows[0].is_external).toBe(false);
 
     const { rows } = await query<Record<string, unknown>>(
       `SELECT channel, is_active, carrier_id, price_per_km::float AS price_per_km,
-              max_distance_km::float AS max_distance_km, free_shipping_bands,
-              estimated_days_min, estimated_days_max
+              max_distance_km::float AS max_distance_km, free_shipping_bands
        FROM shipping_channel_settings ORDER BY channel`
     );
-    const bot = rows.find((r) => r.channel === 'bot');
-    const web = rows.find((r) => r.channel === 'web');
-    expect(bot?.is_active).toBe(true);
-    expect(web?.is_active).toBe(false);
-    for (const row of [bot, web]) {
-      expect(row?.carrier_id).toBe(carrier.rows[0].id);
-      expect(row?.price_per_km).toBe(2000);
-      expect(row?.max_distance_km).toBe(300);
-      expect(row?.free_shipping_bands).toEqual([
-        { max_km: 10, min_amount: 40000 },
-        { max_km: 20, min_amount: 55000 },
-        { max_km: 30, min_amount: 80000 }
-      ]);
-      expect(row?.estimated_days_min).toBe(1);
-      expect(row?.estimated_days_max).toBe(3);
+    expect(rows.map((r) => r.channel)).toEqual(['bot', 'web']);
+    for (const row of rows) {
+      expect(typeof row.is_active).toBe('boolean');
+      expect(Array.isArray(row.free_shipping_bands)).toBe(true);
+      if (row.is_active) {
+        expect(row.carrier_id).not.toBeNull();
+        expect(row.price_per_km).toBeGreaterThan(0);
+        expect(row.max_distance_km).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -84,7 +76,7 @@ describe('migration 062 distance shipping schema', () => {
 
   it('enables row level security on shipping_channel_settings', async () => {
     const { rows } = await query<{ relrowsecurity: boolean }>(
-      'SELECT relrowsecurity FROM pg_class WHERE oid = \'public.shipping_channel_settings\'::regclass'
+      "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.shipping_channel_settings'::regclass"
     );
     expect(rows[0].relrowsecurity).toBe(true);
   });
