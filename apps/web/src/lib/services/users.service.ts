@@ -32,7 +32,9 @@ export interface AdminUserWithAddresses extends AdminUser {
     postcode: string;
     isDefault: boolean;
     isActive: boolean;
-    /** Alguna zona de envío activa cubre el CP */
+    geocodeStatus: 'pending' | 'located' | 'not_found';
+    /** Distancia en km desde el depósito (null si todavía no se calculó) */
+    distanceKm: number | null;
     isDeliverable?: boolean;
   }[];
 }

@@ -296,6 +296,7 @@ export function StoreInfoForm({ storeInfo, onChange }: StoreInfoFormProps) {
           inputMode="decimal"
           min={0}
           step="0.01"
+          helperText="Solo informativo. La regla real de envío gratis son los tramos por canal en Envíos."
           error={errors.freeShippingFrom?.message}
           {...register('freeShippingFrom')}
         />
@@ -401,7 +402,7 @@ export function StoreInfoForm({ storeInfo, onChange }: StoreInfoFormProps) {
         label="Política de envío"
         rows={4}
         maxLength={2000}
-        helperText="Se muestra a los clientes y al bot de WhatsApp (por ejemplo: cómo se cobra el flete)."
+        helperText="Es lo que el bot de WhatsApp les cuenta a los clientes sobre el envío (por ejemplo: cómo se cobra el flete)."
         error={errors.shippingPolicy?.message}
         {...register('shippingPolicy')}
       />

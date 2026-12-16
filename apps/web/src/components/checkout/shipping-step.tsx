@@ -6,13 +6,19 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ShippingOption } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
-import { buildWhatsappLink, formatEstimatedDays, formatKm, formatPrice } from '@/lib/formatters';
+import {
+  buildWhatsappLink,
+  formatEstimatedDays,
+  formatKm,
+  formatPhoneInternational,
+  formatPrice
+} from '@/lib/formatters';
 import { Loader2, Truck } from 'lucide-react';
 import {
   quoteShippingForAddress,
@@ -52,39 +58,67 @@ export function ShippingStep({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ShippingQuoteError | null>(null);
 
-  const loadQuote = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setOption(null);
+  // Solo la última cotización pedida puede actualizar el estado (respuestas fuera de orden)
+  const requestId = useRef(0);
 
-    try {
-      const result = await quoteShippingForAddress({ addressId, cartTotal });
-      if (result.error) {
-        setError(result.error);
-      } else if (result.options.length > 0) {
-        setOption(result.options[0]);
-      } else {
+  // `silent`: reintento desde el cartel de error, que se mantiene visible con su propio loading
+  const loadQuote = useCallback(
+    async (silent = false) => {
+      const current = ++requestId.current;
+      const isStale = () => current !== requestId.current;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+        setOption(null);
+      }
+
+      try {
+        const result = await quoteShippingForAddress({ addressId, cartTotal });
+        if (isStale()) return;
+        if (result.error) {
+          setError(result.error);
+        } else if (result.options.length > 0) {
+          setError(null);
+          setOption(result.options[0]);
+        } else {
+          setError({
+            code: 'SHIPPING_UNAVAILABLE',
+            message: 'No pudimos calcular el envío. Probá de nuevo en unos minutos.'
+          });
+        }
+      } catch (err) {
+        if (isStale()) return;
         setError({
           code: 'SHIPPING_UNAVAILABLE',
-          message: 'No pudimos calcular el envío. Probá de nuevo en unos minutos.'
+          message:
+            err instanceof Error && err.message
+              ? err.message
+              : 'No pudimos calcular el envío. Probá de nuevo en unos minutos.'
         });
+      } finally {
+        if (!isStale()) setLoading(false);
       }
-    } catch (err) {
-      setError({
-        code: 'SHIPPING_UNAVAILABLE',
-        message:
-          err instanceof Error && err.message
-            ? err.message
-            : 'No pudimos calcular el envío. Probá de nuevo en unos minutos.'
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [addressId, cartTotal]);
+    },
+    [addressId, cartTotal]
+  );
 
   useEffect(() => {
     loadQuote();
+    return () => {
+      // Invalida la cotización en vuelo al desmontar o cambiar de dirección/monto
+      requestId.current++;
+    };
   }, [loadQuote]);
+
+  const [retrying, setRetrying] = useState(false);
+  const handleRetry = async () => {
+    setRetrying(true);
+    try {
+      await loadQuote(true);
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   const handleNext = () => {
     if (option && !error) onNext(toShippingOption(option));
@@ -111,11 +145,17 @@ export function ShippingStep({
       )}
 
       {error && !loading && (
-        <Card className="border-destructive">
+        <Card className="border-destructive" role="alert">
           <CardContent className="p-4 sm:p-6 text-center space-y-4">
             <p className="text-destructive font-medium">{error.message}</p>
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
-              <Button type="button" variant="outline" onClick={onBack}>
+              {error.code === 'SHIPPING_UNAVAILABLE' && (
+                <Button type="button" onClick={handleRetry} disabled={retrying}>
+                  {retrying && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                  {retrying ? 'Reintentando...' : 'Reintentar'}
+                </Button>
+              )}
+              <Button type="button" variant="outline" onClick={onBack} disabled={retrying}>
                 Editar dirección
               </Button>
             </div>
@@ -128,7 +168,7 @@ export function ShippingStep({
                   rel="noopener noreferrer"
                   className="font-medium text-primary underline underline-offset-2"
                 >
-                  Escribinos al {contactPhone.trim()}
+                  Escribinos al {formatPhoneInternational(contactPhone)}
                 </a>
               </p>
             )}

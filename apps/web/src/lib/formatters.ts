@@ -68,6 +68,18 @@ export function formatPhone(phone: string): string {
 }
 
 /**
+ * Teléfono argentino en E.164 para mostrar: "+54 11 4123-4567" (fijo) o "+54 9 11 4123-4567"
+ * (móvil). Si no se reconoce el formato devuelve el texto original.
+ */
+export function formatPhoneInternational(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const match = digits.match(/^54(9?)(\d{2})(\d{4})(\d{4})$/);
+  if (!match) return phone.trim();
+  const [, mobile, area, first, second] = match;
+  return `+54 ${mobile ? '9 ' : ''}${area} ${first}-${second}`;
+}
+
+/**
  * Parses an Argentine price string typed by an admin user into pesos ARS (float, 2 decimals).
  * Rules:
  *   "100"    → 100.00  (plain integer = pesos)
