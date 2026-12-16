@@ -24,6 +24,9 @@ export interface Address {
   isDeliverable: boolean;
   /** Distancia al depósito guardada (null si todavía no se calculó). */
   distanceKm: number | null;
+  /** Punto exacto (ubicación enviada por WhatsApp o geocodificada). */
+  latitude?: number | null;
+  longitude?: number | null;
   createdAt: string;
   updatedAt: string;
 }

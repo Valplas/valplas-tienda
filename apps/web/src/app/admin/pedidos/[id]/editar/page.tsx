@@ -47,7 +47,7 @@ import { getPriceLists, calculatePrice } from '@/lib/services/price-lists.servic
 import { getAdminOrderById, adminUpdateOrder } from '@/lib/services/orders.service';
 import { quoteShippingForAddress, type ShippingChannel } from '@/lib/services/shipping.service';
 import { AdminAddressForm } from '@/components/admin/admin-address-form';
-import { getAddressLocationWarning } from '@/lib/formatters';
+import { getAddressLocationWarning, googleMapsPointUrl } from '@/lib/formatters';
 import { formatCurrency } from '@/lib/utils';
 import type { Address } from '@/lib/services/addresses.service';
 import type { OrderShippingAddress, ShippingCostMode } from '@/lib/services/orders.service';
@@ -78,6 +78,9 @@ interface OrderShipping {
   carrierName: string | null;
   carrierIsExternal: boolean;
   cost: number;
+  /** Punto de entrega del pedido (ubicación enviada por WhatsApp) */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 /** null = form cerrado, 'new' = alta, Address = edición */
@@ -100,9 +103,22 @@ const ADDRESS_FIELDS = [
 ] as const;
 
 /** Misma dirección que el snapshot del pedido (mismo id y mismos datos) */
-function isOrderAddress(address: Address, orderAddress: OrderShippingAddress | null): boolean {
+function isOrderAddress(
+  address: Address,
+  orderAddress: OrderShippingAddress | null,
+  orderPoint: { latitude: number | null; longitude: number | null }
+): boolean {
   if (!orderAddress || address.id !== orderAddress.id) return false;
-  return ADDRESS_FIELDS.every((field) => (address[field] ?? '') === (orderAddress[field] ?? ''));
+  if (!ADDRESS_FIELDS.every((field) => (address[field] ?? '') === (orderAddress[field] ?? ''))) {
+    return false;
+  }
+  // Un punto corregido (o nuevo) cuenta como cambio de dirección
+  const orderHasPoint = orderPoint.latitude != null && orderPoint.longitude != null;
+  if (address.geocodeStatus !== 'pinned' && !orderHasPoint) return true;
+  return (
+    (address.latitude ?? null) === orderPoint.latitude &&
+    (address.longitude ?? null) === orderPoint.longitude
+  );
 }
 
 function formatAddressLine(a: {
@@ -141,7 +157,9 @@ export default function EditarPedidoPage({
     carrierId: null,
     carrierName: null,
     carrierIsExternal: false,
-    cost: 0
+    cost: 0,
+    latitude: null,
+    longitude: null
   });
 
   // Address
@@ -200,7 +218,9 @@ export default function EditarPedidoPage({
           carrierId: order.shippingCarrierId ?? null,
           carrierName: order.carrierName ?? null,
           carrierIsExternal: order.shippingCarrierIsExternal ?? false,
-          cost: Number(order.shippingCost ?? 0)
+          cost: Number(order.shippingCost ?? 0),
+          latitude: order.shippingLatitude ?? null,
+          longitude: order.shippingLongitude ?? null
         });
 
         if (priceListsRes.success && priceListsRes.data) {
@@ -404,7 +424,7 @@ export default function EditarPedidoPage({
   const addressChanged =
     !addressLocked &&
     selectedAddress !== undefined &&
-    !isOrderAddress(selectedAddress, orderShipping.address);
+    !isOrderAddress(selectedAddress, orderShipping.address, orderShipping);
   // El costo depende de la distancia: se recotiza cuando cambia la dirección del pedido
   const quoteAddressId = addressChanged ? selectedAddress?.id : undefined;
 
@@ -608,6 +628,20 @@ export default function EditarPedidoPage({
                   {!selectedAddress && orderShipping.address && (
                     <p className="text-xs text-muted-foreground">
                       Actual: {formatAddressLine(orderShipping.address)}
+                    </p>
+                  )}
+                  {orderShipping.latitude != null && orderShipping.longitude != null && (
+                    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      <span>Ubicación enviada por WhatsApp</span>
+                      <a
+                        href={googleMapsPointUrl(orderShipping.latitude, orderShipping.longitude)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-primary hover:underline"
+                      >
+                        <MapPin className="h-3 w-3" />
+                        Ver en Google Maps
+                      </a>
                     </p>
                   )}
                 </div>
