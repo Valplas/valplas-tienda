@@ -2,7 +2,8 @@
 
 import * as orderRepository from './order.repository.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
-import { getCarrierShippingCost } from '../shipping/shipping-cost.js';
+import { quoteShipping, quoteErrorToAppError } from '../shipping/shipping-quote.js';
+import { formatKm } from '../shipping/distance-pricing.js';
 import {
   priceOrderItems,
   pricingProblemToError,
@@ -217,12 +218,22 @@ export async function createOrder(
     ({ available_stock: _availableStock, item_index: _itemIndex, ...line }) => line
   );
 
-  // Get shipping cost — mismas zonas/tarifas que la cotización pública
-  const shippingCost = await getCarrierShippingCost(
-    address.postcode,
-    data.shipping_carrier_id,
+  // Envío por distancia: la MISMA función y canal que la cotización, con el subtotal real del
+  // pedido. Corre antes de abrir la transacción (llama a Google, nunca dentro de la DB).
+  const { option, error } = await quoteShipping({
+    channel: priceChannel,
+    address,
     subtotal
-  );
+  });
+  if (error || !option) {
+    throw quoteErrorToAppError(
+      error ?? { code: 'SHIPPING_UNAVAILABLE', message: 'No pudimos calcular el envío.' }
+    );
+  }
+  if (data.shipping_carrier_id !== option.carrier_id) {
+    throw new AppError('INVALID_CARRIER', 'Transportista inválido', 400);
+  }
+  const shippingCost = option.price;
   const total = subtotal + shippingCost;
 
   // Create order — snapshot de envío desde la dirección validada (columnas NOT NULL)
@@ -243,7 +254,12 @@ export async function createOrder(
       shipping_city: address.city,
       shipping_province: address.province,
       shipping_postcode: address.postcode,
-      carrier_name: carrier.name
+      carrier_name: carrier.name,
+      shipping_distance: {
+        distance_km: option.distance_km,
+        price_per_km: option.price_per_km,
+        free_shipping_from: option.free_shipping_from
+      }
     },
     { channel: options.channel, clientReference: options.clientReference }
   );
@@ -602,6 +618,8 @@ export function buildAdminEditNote(params: {
   carrierName: string | null;
   currentShippingCost: number;
   newShippingCost: number | null;
+  /** Km cobrados en la recotización por distancia */
+  newDistanceKm?: number | null;
 }): string {
   const parts = ['Pedido editado por administrador'];
   if (params.newAddress) {
@@ -615,7 +633,9 @@ export function buildAdminEditNote(params: {
             ? `diferencia a favor del cliente: ${formatArs(-diff)}`
             : 'sin diferencia';
       parts.push(
-        `Envío${params.carrierName ? ` (${params.carrierName})` : ''}: ${formatArs(params.currentShippingCost)} → ${formatArs(params.newShippingCost)} (${diffText})`
+        `Envío recalculado${params.carrierName ? ` (${params.carrierName})` : ''}: ${formatArs(params.currentShippingCost)} → ${formatArs(params.newShippingCost)} (${
+          params.newDistanceKm != null ? `${formatKm(params.newDistanceKm)} km, ` : ''
+        }${diffText})`
       );
     } else if (params.carrierName) {
       parts.push(`Envío: se mantiene el costo de ${formatArs(params.currentShippingCost)}`);
@@ -753,6 +773,7 @@ export async function updateAdminOrder(
   // Costo de envío: se mantiene el cobrado salvo que el admin elija recotizar para la nueva dirección
   const currentShippingCost = Number(order.shipping_cost);
   let newShippingCost: number | null = null;
+  let requote: Awaited<ReturnType<typeof quoteShipping>>['option'] = null;
   if (data.shipping_cost_mode === 'recalculate') {
     if (!carrier || !address || !addressChanged) {
       throw new AppError(
@@ -761,11 +782,19 @@ export async function updateAdminOrder(
         400
       );
     }
-    newShippingCost = await getCarrierShippingCost(
-      address.postcode,
-      carrier.id,
-      orderRepository.calculateAdminOrderSubtotal(enrichedItems)
-    );
+    // Se cotiza ANTES de escribir nada: si falla, la edición completa se rechaza sin cambios
+    const quote = await quoteShipping({
+      channel: priceChannelForSalesChannel(order.sales_channel),
+      address,
+      subtotal: orderRepository.calculateAdminOrderSubtotal(enrichedItems)
+    });
+    if (quote.error || !quote.option) {
+      throw quoteErrorToAppError(
+        quote.error ?? { code: 'SHIPPING_UNAVAILABLE', message: 'No pudimos calcular el envío.' }
+      );
+    }
+    requote = quote.option;
+    newShippingCost = requote.price;
   }
 
   const updated = await orderRepository.updateAdminOrder(
@@ -774,12 +803,22 @@ export async function updateAdminOrder(
       items: enrichedItems,
       ...snapshot,
       shipping_cost: newShippingCost,
+      ...(requote && {
+        shipping_carrier_id: requote.carrier_id,
+        carrier_name: requote.carrier_name,
+        shipping_distance: {
+          distance_km: requote.distance_km,
+          price_per_km: requote.price_per_km,
+          free_shipping_from: requote.free_shipping_from
+        }
+      }),
       history_note: buildAdminEditNote({
         previousAddress: formatOrderAddress(order),
         newAddress: addressChanged ? formatOrderAddress(snapshot) : null,
-        carrierName: carrier?.name ?? null,
+        carrierName: requote?.carrier_name ?? carrier?.name ?? null,
         currentShippingCost,
-        newShippingCost
+        newShippingCost,
+        newDistanceKm: requote?.distance_km ?? null
       })
     },
     adminId

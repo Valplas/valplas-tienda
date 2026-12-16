@@ -34,6 +34,10 @@ export interface Order {
   client_reference: string | null;
   subtotal: number;
   shipping_cost: number;
+  /** Envío por distancia: km cobrados, $/km y umbral de envío gratis al cotizar. null en pedidos previos o con envío manual. */
+  shipping_distance_km: number | null;
+  shipping_price_per_km: number | null;
+  shipping_free_from: number | null;
   total: number;
   shipping_address_id: string | null;
   // Denormalized shipping address snapshot

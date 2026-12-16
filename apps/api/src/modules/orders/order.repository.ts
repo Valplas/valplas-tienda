@@ -464,6 +464,14 @@ export interface OrderShippingSnapshot {
   shipping_province: string;
   shipping_postcode: string;
   carrier_name: string;
+  /** Distancia cotizada y regla aplicada; se guardan en las columnas shipping_* del pedido. */
+  shipping_distance: ShippingDistanceSnapshot | null;
+}
+
+export interface ShippingDistanceSnapshot {
+  distance_km: number;
+  price_per_km: number;
+  free_shipping_from: number | null;
 }
 
 export interface CreateOrderChannelOptions {
@@ -501,9 +509,10 @@ export async function createOrder(
         shipping_address_id, shipping_carrier_id,
         shipping_street, shipping_street_number, shipping_floor, shipping_apartment,
         shipping_city, shipping_province, shipping_postcode,
-        carrier_name, payment_method, customer_notes, sales_channel, client_reference
+        carrier_name, payment_method, customer_notes, sales_channel, client_reference,
+        shipping_distance_km, shipping_price_per_km, shipping_free_from
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
       RETURNING *`,
       [
         orderNumber,
@@ -525,7 +534,10 @@ export async function createOrder(
         data.payment_method,
         data.notes || null,
         channel,
-        options.clientReference ?? null
+        options.clientReference ?? null,
+        snapshot.shipping_distance?.distance_km ?? null,
+        snapshot.shipping_distance?.price_per_km ?? null,
+        snapshot.shipping_distance?.free_shipping_from ?? null
       ]
     );
 
@@ -928,6 +940,10 @@ interface UpdateAdminOrderData {
   shipping_address_id: string | null;
   /** null = se mantiene el costo de envío actual de la orden */
   shipping_cost: number | null;
+  /** Solo con recotización: carrier del canal y distancia cotizada (sobrescriben los del pedido). */
+  shipping_carrier_id?: string;
+  shipping_distance?: ShippingDistanceSnapshot | null;
+  carrier_name?: string;
   /** Detalle para order_status_history */
   history_note: string;
 }
@@ -1029,10 +1045,26 @@ export async function updateAdminOrder(
     const shippingCost = data.shipping_cost ?? Number(order.shipping_cost);
     const total = Math.round((subtotal + shippingCost) * 100) / 100;
 
+    // Recotización: sobrescribe carrier y distancia; sin ella se conservan los del pedido
+    const requote = data.shipping_distance !== undefined;
+    const carrierId = data.shipping_carrier_id ?? order.shipping_carrier_id;
+    const distanceKm = requote
+      ? (data.shipping_distance?.distance_km ?? null)
+      : order.shipping_distance_km;
+    const pricePerKm = requote
+      ? (data.shipping_distance?.price_per_km ?? null)
+      : order.shipping_price_per_km;
+    const freeFrom = requote
+      ? (data.shipping_distance?.free_shipping_from ?? null)
+      : order.shipping_free_from;
+
     // Update the order record
     const updatedResult = await client.query<Order>(
       `UPDATE orders
        SET subtotal = $1, shipping_cost = $2, total = $3,
+           shipping_carrier_id = $13, shipping_distance_km = $14,
+           shipping_price_per_km = $15, shipping_free_from = $16,
+           carrier_name = $17,
            shipping_address_id = $4,
            shipping_street = $5, shipping_street_number = $6,
            shipping_floor = $7, shipping_apartment = $8,
@@ -1052,7 +1084,12 @@ export async function updateAdminOrder(
         data.shipping_city,
         data.shipping_province,
         data.shipping_postcode,
-        orderId
+        orderId,
+        carrierId,
+        distanceKm,
+        pricePerKm,
+        freeFrom,
+        data.carrier_name ?? order.carrier_name
       ]
     );
 

@@ -8,6 +8,7 @@
 import { query } from '../infrastructure/database/client.js';
 import * as authService from '../modules/auth/auth.service.js';
 import * as userDomain from '../modules/users/user.domain.js';
+import { shippingSettingsFake } from './fakes/shipping-settings.fake.js';
 
 let seq = 0;
 
@@ -80,13 +81,14 @@ export async function createTestAddress(userId: string, postcode = '1043'): Prom
 
 export interface TestShipping {
   carrierId: string;
-  zoneId: string;
   price: number;
 }
 
 /**
- * Crea carrier + zona + tarifa plana (sin umbral de envío gratis) para que
- * el costo de envío calculado por order.domain sea determinista (= price).
+ * Crea un carrier vitest-* y activa los canales web y bot (fake de configuración) con ese carrier,
+ * `price_per_km = price` y sin tramos gratis. Con la distancia por defecto del fake de Google
+ * (1000 m = 1 km) el costo de envío es `price`. Llamar dentro del test o de un beforeEach: el fake
+ * se resetea después de cada test.
  */
 export async function createTestShipping(price = 1500): Promise<TestShipping> {
   const suffix = uniqueSuffix();
@@ -96,22 +98,22 @@ export async function createTestShipping(price = 1500): Promise<TestShipping> {
      VALUES ($1, $2, true) RETURNING id`,
     [`vitest-carrier-${suffix}`, `vitest-${suffix}`]
   );
+  const carrierId = carrier.rows[0].id;
 
-  const zone = await query<{ id: string }>(
-    `INSERT INTO shipping_zones (name, provinces, excluded_postcodes, is_active)
-     VALUES ($1, '[]', '[]', true) RETURNING id`,
-    [`vitest-zone-${suffix}`]
-  );
+  for (const channel of ['web', 'bot'] as const) {
+    shippingSettingsFake.setChannel(channel, {
+      is_active: true,
+      carrier_id: carrierId,
+      carrier_name: `vitest-carrier-${suffix}`,
+      price_per_km: price,
+      max_distance_km: 300,
+      free_shipping_bands: [],
+      estimated_days_min: 1,
+      estimated_days_max: 3
+    });
+  }
 
-  await query(
-    `INSERT INTO shipping_rates (
-      zone_id, carrier_id, min_amount, max_amount, price,
-      estimated_days_min, estimated_days_max, is_active
-    ) VALUES ($1, $2, 0, NULL, $3, 1, 3, true)`,
-    [zone.rows[0].id, carrier.rows[0].id, price]
-  );
-
-  return { carrierId: carrier.rows[0].id, zoneId: zone.rows[0].id, price };
+  return { carrierId, price };
 }
 
 export interface TestProduct {
