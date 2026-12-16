@@ -416,3 +416,26 @@ export async function saveRoutePointDistance(
   );
   return (result.rowCount ?? 0) > 0;
 }
+
+/**
+ * Fija la ubicación enviada por el cliente (punto de WhatsApp) en una dirección que Google no
+ * pudo ubicar, o corrige un punto ya fijado. Borra la distancia cacheada: la ruta anterior era a
+ * otro destino. Devuelve null si la dirección no es del usuario, está inactiva o ya está ubicada.
+ */
+export async function saveAddressPin(
+  id: string,
+  userId: string,
+  point: GeoPoint
+): Promise<UserAddress | null> {
+  const result = await query<UserAddress>(
+    `UPDATE user_addresses
+     SET latitude = $3, longitude = $4, geocode_status = 'pinned', place_id = NULL,
+         geocoded_at = NOW(), route_distance_m = NULL, route_origin_place_id = NULL,
+         route_computed_at = NULL
+     WHERE id = $1 AND user_id = $2 AND is_active = true AND deleted_at IS NULL
+       AND geocode_status IN ('not_found', 'pinned')
+     RETURNING *`,
+    [id, userId, point.latitude, point.longitude]
+  );
+  return result.rows[0] ?? null;
+}

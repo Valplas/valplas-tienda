@@ -19,24 +19,25 @@ Swagger: `GET /api/docs`, tag **Bot**.
 
 Todos van bajo la base URL y llevan el header `X-Api-Key`.
 
-| Método | Ruta                                                                       | Para qué                                                      |
-| ------ | -------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| GET    | [`/catalog/status`](#get-catalogstatus)                                    | Versión del catálogo: saber cuándo volver a descargarlo       |
-| GET    | [`/catalog/categories`](#get-catalogcategories)                            | Árbol de categorías                                           |
-| GET    | [`/catalog/products`](#get-catalogproducts)                                | Buscar o listar productos (texto libre del cliente)           |
-| GET    | [`/catalog/products/:id`](#get-catalogproductsid)                          | Detalle de un producto con precio y stock actuales            |
-| GET    | [`/store/info`](#get-storeinfo)                                            | Horarios, reparto, medios de pago y contacto del negocio      |
-| POST   | [`/customers`](#post-customers-buscar-o-crear-por-teléfono)                | Buscar o crear el cliente por teléfono                        |
-| GET    | [`/customers/by-phone/:phone`](#get-customersby-phonephone)                | Buscar el cliente sin crearlo                                 |
-| GET    | [`/customers/:id/addresses`](#get-customersidaddresses)                    | Direcciones del cliente                                       |
-| POST   | [`/customers/:id/addresses`](#post-customersidaddresses)                   | Agregar una dirección                                         |
-| GET    | [`/customers/:id/orders`](#get-customersidorders)                          | Historial de órdenes del cliente                              |
-| POST   | [`/quote`](#post-quote)                                                    | Cotizar el carrito: precios, stock y envío (no crea nada)     |
-| POST   | [`/orders`](#post-orders)                                                  | Crear la orden y obtener el link de pago                      |
-| GET    | [`/orders/:orderNumber`](#get-ordersordernumbercustomer_id)                | Estado y detalle de una orden                                 |
-| POST   | [`/orders/:orderNumber/payment-link`](#post-ordersordernumberpayment-link) | Generar un link de pago nuevo                                 |
-| POST   | [`/orders/:orderNumber/cancel`](#post-ordersordernumbercancel)             | Cancelar una orden sin pagar                                  |
-| ←      | [Webhook `order.status_changed`](#7-webhook-saliente-api--bot)             | La API le avisa al bot cada cambio de estado de una orden WSP |
+| Método | Ruta                                                                                                               | Para qué                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| GET    | [`/catalog/status`](#get-catalogstatus)                                                                            | Versión del catálogo: saber cuándo volver a descargarlo       |
+| GET    | [`/catalog/categories`](#get-catalogcategories)                                                                    | Árbol de categorías                                           |
+| GET    | [`/catalog/products`](#get-catalogproducts)                                                                        | Buscar o listar productos (texto libre del cliente)           |
+| GET    | [`/catalog/products/:id`](#get-catalogproductsid)                                                                  | Detalle de un producto con precio y stock actuales            |
+| GET    | [`/store/info`](#get-storeinfo)                                                                                    | Horarios, reparto, medios de pago y contacto del negocio      |
+| POST   | [`/customers`](#post-customers-buscar-o-crear-por-teléfono)                                                        | Buscar o crear el cliente por teléfono                        |
+| GET    | [`/customers/by-phone/:phone`](#get-customersby-phonephone)                                                        | Buscar el cliente sin crearlo                                 |
+| GET    | [`/customers/:id/addresses`](#get-customersidaddresses)                                                            | Direcciones del cliente                                       |
+| POST   | [`/customers/:id/addresses`](#post-customersidaddresses)                                                           | Agregar una dirección                                         |
+| PUT    | [`/customers/:id/addresses/:addressId/location`](#14-ubicación-por-whatsapp-cuando-no-podemos-ubicar-la-dirección) | Fijar la ubicación de WhatsApp de una dirección no ubicada    |
+| GET    | [`/customers/:id/orders`](#get-customersidorders)                                                                  | Historial de órdenes del cliente                              |
+| POST   | [`/quote`](#post-quote)                                                                                            | Cotizar el carrito: precios, stock y envío (no crea nada)     |
+| POST   | [`/orders`](#post-orders)                                                                                          | Crear la orden y obtener el link de pago                      |
+| GET    | [`/orders/:orderNumber`](#get-ordersordernumbercustomer_id)                                                        | Estado y detalle de una orden                                 |
+| POST   | [`/orders/:orderNumber/payment-link`](#post-ordersordernumberpayment-link)                                         | Generar un link de pago nuevo                                 |
+| POST   | [`/orders/:orderNumber/cancel`](#post-ordersordernumbercancel)                                                     | Cancelar una orden sin pagar                                  |
+| ←      | [Webhook `order.status_changed`](#7-webhook-saliente-api--bot)                                                     | La API le avisa al bot cada cambio de estado de una orden WSP |
 
 ---
 
@@ -550,6 +551,7 @@ Direcciones activas, paginadas.
       "postcode": "1043",
       "notes": null,
       "isDefault": true,
+      "geocodeStatus": "located",
       "isDeliverable": true
     }
   ],
@@ -1132,3 +1134,56 @@ Cambios de contrato para el bot:
   el bot lo use al explicarle al cliente.
 - **`POSTCODE_NOT_COVERED` ya no existe**, ni `NO_SHIPPING_ZONES` ni `SHIPPING_RATE_NOT_FOUND`. Las zonas
   de envío y las tarifas por código postal fueron reemplazadas por esta configuración.
+
+---
+
+## 14. Ubicación por WhatsApp cuando no podemos ubicar la dirección
+
+Si Google no encuentra una dirección, no se puede calcular el envío. En ese caso el cliente puede mandar
+su **ubicación de WhatsApp** (el pin) y el bot nos la reenvía: el pedido se entrega en ese punto.
+
+**Cuándo pedirla:**
+
+- una dirección con `geocodeStatus: "not_found"` en `GET /customers/:id/addresses`;
+- `shipping.error.code = "ADDRESS_NOT_FOUND"` en la respuesta de `POST /quote`;
+- `400 ADDRESS_NOT_LOCATED` en `POST /orders`.
+
+Pedile al cliente: "No pudimos ubicar tu dirección. ¿Nos mandás tu ubicación desde WhatsApp?".
+
+**Request:** `PUT /customers/:id/addresses/:addressId/location`
+
+```json
+{ "latitude": -34.6037, "longitude": -58.3816 }
+```
+
+`latitude` y `longitude` son **números** (no strings). El punto tiene que estar en Argentina: latitud entre
+-55.2 y -21.7, longitud entre -73.6 y -53.5.
+
+Responde **200** `{ address }` con `geocodeStatus: "pinned"`, `isDeliverable` y `distanceKm`. Después de
+fijarla, volvé a cotizar con `POST /quote`: el envío se calcula por ruta hasta ese punto.
+
+**Errores:**
+
+| HTTP | Código                     | Cuándo                                                            |
+| ---- | -------------------------- | ----------------------------------------------------------------- |
+| 400  | `INVALID_LOCATION`         | El punto está fuera de Argentina                                  |
+| 400  | `LOCATION_NOT_NEEDED`      | La dirección ya está ubicada (`located`) o todavía está `pending` |
+| 400  | `INVALID_SHIPPING_ADDRESS` | La dirección no existe, es de otro cliente o está inactiva        |
+| 400  | `VALIDATION_ERROR`         | Coordenadas que no son números (por ejemplo strings)              |
+| 404  | `CUSTOMER_NOT_FOUND`       | El cliente no existe                                              |
+
+**Cosas a tener en cuenta:**
+
+- Se puede volver a llamar para **corregir** un punto ya fijado (`pinned`): la distancia anterior se descarta.
+- Si la dirección se edita (calle, número, ciudad, provincia o código postal), el punto se descarta y se
+  vuelve a ubicar con Google. Editar solo piso, departamento, notas o alias lo conserva.
+- El pedido se entrega en el punto compartido, no en la dirección escrita.
+
+**Valores de `geocodeStatus`** en las direcciones:
+
+| Valor       | Significado                                                   |
+| ----------- | ------------------------------------------------------------- |
+| `pending`   | Todavía no se intentó ubicar (la primera cotización la ubica) |
+| `located`   | Google la ubicó                                               |
+| `not_found` | Google no la encontró: pedí la ubicación de WhatsApp          |
+| `pinned`    | Ubicada con el punto que mandó el cliente                     |

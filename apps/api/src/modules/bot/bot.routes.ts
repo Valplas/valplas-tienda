@@ -19,6 +19,8 @@ import {
   createBotOrderSchema,
   createCustomerAddressSchema,
   customerIdParamsSchema,
+  addressLocationParamsSchema,
+  setAddressLocationSchema,
   findOrCreateCustomerSchema,
   orderActionSchema,
   orderCustomerQuerySchema,
@@ -229,7 +231,7 @@ router.post(
  *       - { in: query, name: limit, schema: { type: integer, default: 10, maximum: 50 } }
  *     responses:
  *       200:
- *         description: Lista paginada de direcciones, cada una con isDeliverable (false solo si no se pudo ubicar o la distancia cacheada supera el máximo) y distanceKm (null si no se calculó)
+ *         description: Lista paginada de direcciones, cada una con geocodeStatus (pending | located | not_found | pinned), isDeliverable (false solo si no se pudo ubicar o la distancia cacheada supera el máximo) y distanceKm (null si no se calculó)
  *       404:
  *         description: CUSTOMER_NOT_FOUND
  *   post:
@@ -272,6 +274,46 @@ router.post(
   validateParams(customerIdParamsSchema),
   validateBody(createCustomerAddressSchema),
   botController.addCustomerAddress
+);
+
+/**
+ * @swagger
+ * /api/bot/customers/{id}/addresses/{addressId}/location:
+ *   put:
+ *     summary: Fijar la ubicación (pin de WhatsApp) de una dirección que no pudimos ubicar
+ *     description: |
+ *       Para direcciones con geocodeStatus "not_found". El pedido se entrega en ese punto. También
+ *       sirve para corregir un punto ya fijado (geocodeStatus "pinned"). Editar calle, número,
+ *       ciudad, provincia o código postal de la dirección descarta el punto.
+ *     tags: [Bot]
+ *     security:
+ *       - botApiKey: []
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *       - { in: path, name: addressId, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [latitude, longitude]
+ *             properties:
+ *               latitude: { type: number, example: -34.6037, description: "Entre -55.2 y -21.7" }
+ *               longitude: { type: number, example: -58.3816, description: "Entre -73.6 y -53.5" }
+ *     responses:
+ *       200:
+ *         description: "{ address } con geocodeStatus \"pinned\", isDeliverable y distanceKm"
+ *       400:
+ *         description: INVALID_LOCATION (fuera de Argentina) | LOCATION_NOT_NEEDED (la dirección ya está ubicada) | INVALID_SHIPPING_ADDRESS (no existe, es de otro cliente o está inactiva) | VALIDATION_ERROR (coordenadas que no son números)
+ *       404:
+ *         description: CUSTOMER_NOT_FOUND
+ */
+router.put(
+  '/customers/:id/addresses/:addressId/location',
+  validateParams(addressLocationParamsSchema),
+  validateBody(setAddressLocationSchema),
+  botController.setCustomerAddressLocation
 );
 
 /**

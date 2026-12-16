@@ -144,6 +144,7 @@ export function toBotAddress(address: UserAddressWithDelivery) {
     postcode: address.postcode,
     notes: address.notes,
     is_default: address.is_default,
+    geocode_status: address.geocode_status,
     is_deliverable: address.is_deliverable,
     distance_km: address.distance_km
   };

@@ -28,6 +28,7 @@ import { quoteShipping } from '../shipping/shipping-quote.js';
 import type { Order, OrderWithDetails } from '../orders/order.types.js';
 import type { User } from '../users/user.types.js';
 import type { UserAddress } from '../addresses/address.types.js';
+import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
 import {
   toBotAddress,
   toBotCategory,
@@ -200,6 +201,15 @@ export async function getCustomerAddresses(customerId: string, pagination: Pagin
     'bot'
   );
   return { addresses: addresses.map(toBotAddress), total };
+}
+
+export async function setCustomerAddressLocation(
+  customerId: string,
+  addressId: string,
+  point: GeoPoint
+) {
+  await requireCustomer(customerId);
+  return toBotAddress(await addressDomain.pinAddress(customerId, addressId, point, 'bot'));
 }
 
 export async function addCustomerAddress(customerId: string, data: CreateCustomerAddressInput) {

@@ -5,7 +5,8 @@ import { AppError } from '../../shared/middleware/error.middleware.js';
 import { logger } from '../../infrastructure/logger/index.js';
 import {
   geocodeAddress,
-  GoogleMapsUnavailableError
+  GoogleMapsUnavailableError,
+  type GeoPoint
 } from '../../infrastructure/external/google-maps/index.js';
 import { annotateDelivery } from '../shipping/address-delivery.js';
 import type { ShippingChannel } from '../shipping/shipping-settings.types.js';
@@ -118,6 +119,44 @@ export async function getAddressById(
   }
 
   return withDelivery(address, channel);
+}
+
+const ARGENTINA_BOUNDS = { latMin: -55.2, latMax: -21.7, lngMin: -73.6, lngMax: -53.5 };
+
+/**
+ * Fija el punto de ubicación que mandó el cliente para una dirección que Google no pudo ubicar
+ * (o corrige uno ya fijado). Orden: límites → dirección del cliente y activa → estado.
+ */
+export async function pinAddress(
+  userId: string,
+  addressId: string,
+  point: GeoPoint,
+  channel: ShippingChannel
+): Promise<UserAddressWithDelivery> {
+  const { latitude, longitude } = point;
+  if (
+    latitude < ARGENTINA_BOUNDS.latMin ||
+    latitude > ARGENTINA_BOUNDS.latMax ||
+    longitude < ARGENTINA_BOUNDS.lngMin ||
+    longitude > ARGENTINA_BOUNDS.lngMax
+  ) {
+    throw new AppError('INVALID_LOCATION', 'La ubicación tiene que estar en Argentina.', 400);
+  }
+
+  const notNeeded = () =>
+    new AppError('LOCATION_NOT_NEEDED', 'Esta dirección ya está ubicada.', 400);
+
+  const address = await addressRepository.findAddressById(addressId);
+  if (!address || address.user_id !== userId || !address.is_active) {
+    throw new AppError('INVALID_SHIPPING_ADDRESS', 'Dirección de envío inválida', 400);
+  }
+  if (address.geocode_status !== 'not_found' && address.geocode_status !== 'pinned') {
+    throw notNeeded();
+  }
+
+  const pinned = await addressRepository.saveAddressPin(addressId, userId, point);
+  if (!pinned) throw notNeeded();
+  return withDelivery(pinned, channel);
 }
 
 /**

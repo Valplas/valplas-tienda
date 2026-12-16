@@ -10,7 +10,8 @@ import type {
   FindOrCreateCustomerInput,
   OrderActionInput,
   PaginationQuery,
-  QuoteInput
+  QuoteInput,
+  SetAddressLocationInput
 } from './bot.validators.js';
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -98,6 +99,16 @@ export const addCustomerAddress = handle(async (req, res) => {
     validatedBody<CreateCustomerAddressInput>(req)
   );
   res.status(201).json(ApiResponse.success({ address }));
+});
+
+export const setCustomerAddressLocation = handle(async (req, res) => {
+  const { id, addressId } = validatedParams<{ id: string; addressId: string }>(req);
+  const address = await botDomain.setCustomerAddressLocation(
+    id,
+    addressId,
+    validatedBody<SetAddressLocationInput>(req)
+  );
+  res.json(ApiResponse.success({ address }));
 });
 
 export const getCustomerOrders = handle(async (req, res) => {
