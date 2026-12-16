@@ -1045,30 +1045,33 @@ horas respecto del hecho real (polling cada 30–360 min según el estado).
 
 ## 9. Errores
 
-| HTTP | `code`                                                                  | Qué hacer                                                                                                      |
-| ---- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 400  | `VALIDATION_ERROR`                                                      | Bug del bot: revisar `details.issues`                                                                          |
-| 400  | `INVALID_PHONE`                                                         | Teléfono no válido para Argentina                                                                              |
-| 400  | `INVALID_SHIPPING_ADDRESS`                                              | La dirección no es del cliente o está inactiva                                                                 |
-| 400  | `INVALID_CARRIER`                                                       | Volver a cotizar y elegir otra opción de envío                                                                 |
-| 400  | `PRODUCT_NOT_FOUND` / `PRODUCT_UNAVAILABLE`                             | Sacar el producto del carrito                                                                                  |
-| 400  | `PRICE_TIER_NOT_FOUND`                                                  | Presentación inválida: refrescar el producto                                                                   |
-| 400  | `SHIPPING_NOT_CONFIGURED` / `OUT_OF_RANGE` / `ADDRESS_NOT_LOCATED`      | No hay envío: ofrecer otra dirección o un asesor                                                               |
-| 401  | `INVALID_API_KEY`                                                       | Revisar la key                                                                                                 |
-| 403  | `CUSTOMER_INACTIVE`                                                     | Derivar a un asesor                                                                                            |
-| 404  | `CUSTOMER_NOT_FOUND`                                                    | Volver a identificar con `POST /customers`: el admin puede haber unificado cuentas y cambiado el `customer.id` |
-| 404  | `ORDER_NOT_FOUND` / `PRODUCT_NOT_FOUND`                                 | No existe o no es de ese cliente                                                                               |
-| 409  | `INSUFFICIENT_STOCK`                                                    | Bajar la cantidad (ver `quote`)                                                                                |
-| 409  | `UNITS_PLAN_MISMATCH`                                                   | Las presentaciones cambiaron: volvé a cotizar y confirmá el nuevo total con el cliente                         |
-| 409  | `IDEMPOTENCY_KEY_CONFLICT`                                              | Generar una clave nueva                                                                                        |
-| 409  | `EMAIL_IN_USE` / `PHONE_IN_USE`                                         | Crear el cliente sin email / derivar a un asesor                                                               |
-| 409  | `ORDER_NOT_PAYABLE` / `ORDER_PAYMENT_EXPIRED` / `ORDER_NOT_CANCELLABLE` | Informar el estado; ofrecer una orden nueva si corresponde                                                     |
-| 409  | `ORDER_STATUS_CONFLICT`                                                 | El estado cambió durante el request: consultar la orden y responder según su estado real                       |
-| 422  | `UNITS_NOT_ACHIEVABLE`                                                  | No hay combinación exacta para esas unidades: ofrecer `nearestBelow` / `nearestAbove`                          |
-| 429  | `RATE_LIMIT_EXCEEDED`                                                   | Esperar y reintentar con backoff                                                                               |
-| 500  | `INTERNAL_ERROR` / `ORDER_OPERATION_FAILED`                             | Reintentar con backoff; si persiste, avisar al equipo de Valplas                                               |
-| 502  | `PAYMENT_PROVIDER_ERROR`                                                | Reintentar el link en unos minutos                                                                             |
-| 503  | `BOT_API_DISABLED`                                                      | La API del bot no está habilitada en ese ambiente                                                              |
+| HTTP | `code`                                                                  | Qué hacer                                                                                                                                             |
+| ---- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_ERROR`                                                      | Bug del bot: revisar `details.issues`                                                                                                                 |
+| 400  | `INVALID_PHONE`                                                         | Teléfono no válido para Argentina                                                                                                                     |
+| 400  | `INVALID_SHIPPING_ADDRESS`                                              | La dirección no es del cliente o está inactiva                                                                                                        |
+| 400  | `INVALID_CARRIER`                                                       | Volver a cotizar y elegir otra opción de envío                                                                                                        |
+| 400  | `PRODUCT_NOT_FOUND` / `PRODUCT_UNAVAILABLE`                             | Sacar el producto del carrito                                                                                                                         |
+| 400  | `PRICE_TIER_NOT_FOUND`                                                  | Presentación inválida: refrescar el producto                                                                                                          |
+| 400  | `SHIPPING_NOT_CONFIGURED` / `OUT_OF_RANGE`                              | No hay envío: ofrecer otra dirección o un asesor                                                                                                      |
+| 400  | `ADDRESS_NOT_LOCATED` (y `ADDRESS_NOT_FOUND` en el body de `/quote`)    | Pedile al cliente su ubicación de WhatsApp y mandala con `PUT .../location` ([§14](#14-ubicación-por-whatsapp-cuando-no-podemos-ubicar-la-dirección)) |
+| 400  | `INVALID_LOCATION`                                                      | El punto está fuera de Argentina: pedí otra ubicación                                                                                                 |
+| 400  | `LOCATION_NOT_NEEDED`                                                   | No es un error para el cliente: la dirección ya está ubicada o hay que cotizar primero (no le muestres el mensaje)                                    |
+| 401  | `INVALID_API_KEY`                                                       | Revisar la key                                                                                                                                        |
+| 403  | `CUSTOMER_INACTIVE`                                                     | Derivar a un asesor                                                                                                                                   |
+| 404  | `CUSTOMER_NOT_FOUND`                                                    | Volver a identificar con `POST /customers`: el admin puede haber unificado cuentas y cambiado el `customer.id`                                        |
+| 404  | `ORDER_NOT_FOUND` / `PRODUCT_NOT_FOUND`                                 | No existe o no es de ese cliente                                                                                                                      |
+| 409  | `INSUFFICIENT_STOCK`                                                    | Bajar la cantidad (ver `quote`)                                                                                                                       |
+| 409  | `UNITS_PLAN_MISMATCH`                                                   | Las presentaciones cambiaron: volvé a cotizar y confirmá el nuevo total con el cliente                                                                |
+| 409  | `IDEMPOTENCY_KEY_CONFLICT`                                              | Generar una clave nueva                                                                                                                               |
+| 409  | `EMAIL_IN_USE` / `PHONE_IN_USE`                                         | Crear el cliente sin email / derivar a un asesor                                                                                                      |
+| 409  | `ORDER_NOT_PAYABLE` / `ORDER_PAYMENT_EXPIRED` / `ORDER_NOT_CANCELLABLE` | Informar el estado; ofrecer una orden nueva si corresponde                                                                                            |
+| 409  | `ORDER_STATUS_CONFLICT`                                                 | El estado cambió durante el request: consultar la orden y responder según su estado real                                                              |
+| 422  | `UNITS_NOT_ACHIEVABLE`                                                  | No hay combinación exacta para esas unidades: ofrecer `nearestBelow` / `nearestAbove`                                                                 |
+| 429  | `RATE_LIMIT_EXCEEDED`                                                   | Esperar y reintentar con backoff                                                                                                                      |
+| 500  | `INTERNAL_ERROR` / `ORDER_OPERATION_FAILED`                             | Reintentar con backoff; si persiste, avisar al equipo de Valplas                                                                                      |
+| 502  | `PAYMENT_PROVIDER_ERROR`                                                | Reintentar el link en unos minutos                                                                                                                    |
+| 503  | `BOT_API_DISABLED`                                                      | La API del bot no está habilitada en ese ambiente                                                                                                     |
 
 ## 10. Límites
 
@@ -1159,18 +1162,19 @@ Pedile al cliente: "No pudimos ubicar tu dirección. ¿Nos mandás tu ubicación
 `latitude` y `longitude` son **números** (no strings). El punto tiene que estar en Argentina: latitud entre
 -55.2 y -21.7, longitud entre -73.6 y -53.5.
 
-Responde **200** `{ address }` con `geocodeStatus: "pinned"`, `isDeliverable` y `distanceKm`. Después de
-fijarla, volvé a cotizar con `POST /quote`: el envío se calcula por ruta hasta ese punto.
+Responde **200** `{ address }` con `geocodeStatus: "pinned"` e `isDeliverable`. `distanceKm` es `null` justo
+después de fijar el punto: la ruta se calcula en el siguiente `POST /quote`. Después de fijarla, volvé a cotizar con `POST /quote`: el envío se calcula por ruta hasta ese punto.
 
 **Errores:**
 
-| HTTP | Código                     | Cuándo                                                            |
-| ---- | -------------------------- | ----------------------------------------------------------------- |
-| 400  | `INVALID_LOCATION`         | El punto está fuera de Argentina                                  |
-| 400  | `LOCATION_NOT_NEEDED`      | La dirección ya está ubicada (`located`) o todavía está `pending` |
-| 400  | `INVALID_SHIPPING_ADDRESS` | La dirección no existe, es de otro cliente o está inactiva        |
-| 400  | `VALIDATION_ERROR`         | Coordenadas que no son números (por ejemplo strings)              |
-| 404  | `CUSTOMER_NOT_FOUND`       | El cliente no existe                                              |
+| HTTP | Código                     | Cuándo                                                                                                                              |
+| ---- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `INVALID_LOCATION`         | El punto está fuera de Argentina                                                                                                    |
+| 400  | `LOCATION_NOT_NEEDED`      | La dirección ya está ubicada (`located`) o todavía está `pending` (cotizá primero). No le muestres este mensaje al cliente tal cual |
+| 400  | `INVALID_SHIPPING_ADDRESS` | La dirección no existe, es de otro cliente o está inactiva                                                                          |
+| 400  | `VALIDATION_ERROR`         | Coordenadas que no son números (por ejemplo strings)                                                                                |
+| 403  | `CUSTOMER_INACTIVE`        | La cuenta del cliente está inactiva: derivar a un asesor                                                                            |
+| 404  | `CUSTOMER_NOT_FOUND`       | El cliente no existe                                                                                                                |
 
 **Cosas a tener en cuenta:**
 

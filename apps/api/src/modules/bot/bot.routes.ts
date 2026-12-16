@@ -303,9 +303,11 @@ router.post(
  *               longitude: { type: number, example: -58.3816, description: "Entre -73.6 y -53.5" }
  *     responses:
  *       200:
- *         description: "{ address } con geocodeStatus \"pinned\", isDeliverable y distanceKm"
+ *         description: "{ address } con geocodeStatus \"pinned\" e isDeliverable (distanceKm es null hasta el próximo quote)"
  *       400:
- *         description: INVALID_LOCATION (fuera de Argentina) | LOCATION_NOT_NEEDED (la dirección ya está ubicada) | INVALID_SHIPPING_ADDRESS (no existe, es de otro cliente o está inactiva) | VALIDATION_ERROR (coordenadas que no son números)
+ *         description: INVALID_LOCATION (fuera de Argentina) | LOCATION_NOT_NEEDED (la dirección ya está ubicada, o está pending: cotizá primero; no relayar el mensaje al cliente) | INVALID_SHIPPING_ADDRESS (no existe, es de otro cliente o está inactiva) | VALIDATION_ERROR (coordenadas que no son números)
+ *       403:
+ *         description: CUSTOMER_INACTIVE
  *       404:
  *         description: CUSTOMER_NOT_FOUND
  */
