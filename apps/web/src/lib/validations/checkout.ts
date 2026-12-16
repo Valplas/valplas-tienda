@@ -50,10 +50,7 @@ export const addressSchema = z.object({
     .string()
     .min(4, 'Código postal de 4 a 8 dígitos')
     .max(8, 'Código postal de 4 a 8 dígitos')
-    .regex(/^\d{4,8}$/, 'Solo números'),
-  latitude: z.number().optional(),
-  longitude: z.number().optional(),
-  placeId: z.string().optional()
+    .regex(/^\d{4,8}$/, 'Solo números')
 });
 
 export type AddressFormData = z.infer<typeof addressSchema>;

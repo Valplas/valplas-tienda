@@ -1,38 +1,6 @@
 // apps/web/src/lib/services/shipping.service.ts
 
 import { get, post, put } from '../api';
-import type { ApiResponse } from '../api';
-
-// ─── Cotización por CP (legacy, la reemplaza Task 11) ────────────────────────
-
-export interface ShippingQuoteRequest {
-  postalCode: string;
-  cartTotal: number;
-}
-
-// El backend devuelve un array plano de cotizaciones (una por tarifa/carrier).
-export interface ShippingQuote {
-  carrierId: string;
-  carrierName: string;
-  carrierLogo: string | null;
-  price: number;
-  estimatedDays: string;
-  zoneName: string;
-}
-
-/**
- * Cotizar envío por código postal y monto
- * @deprecated Task 11 removes this
- */
-export async function quoteShipping(
-  request: ShippingQuoteRequest
-): Promise<ApiResponse<ShippingQuote[]>> {
-  const params = new URLSearchParams({
-    postcode: request.postalCode,
-    cart_total: String(request.cartTotal)
-  });
-  return get<ShippingQuote[]>(`/shipping/quote?${params.toString()}`);
-}
 
 // ─── Envío por km ─────────────────────────────────────────────────────────────
 // Respuestas en camelCase (middleware del backend); bodies en snake_case.

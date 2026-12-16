@@ -91,14 +91,20 @@ export interface PublicStoreSettings {
   logoUrl: string | null;
   logoWidth: number | null;
   logoHeight: number | null;
+  /** Teléfono de contacto del negocio (el checkout ofrece ayuda por WhatsApp). */
+  contactPhone: string | null;
 }
 
 export async function getPublicSettings(): Promise<PublicStoreSettings> {
-  const { logo } = await settingsRepository.getStoreSettings();
+  const [{ logo }, storeInfo] = await Promise.all([
+    settingsRepository.getStoreSettings(),
+    getStoreInfo()
+  ]);
   return {
     logoUrl: logo?.url ?? null,
     logoWidth: logo?.width ?? null,
-    logoHeight: logo?.height ?? null
+    logoHeight: logo?.height ?? null,
+    contactPhone: storeInfo.contact_phone
   };
 }
 

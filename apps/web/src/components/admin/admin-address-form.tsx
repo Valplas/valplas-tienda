@@ -15,29 +15,22 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { ARGENTINA_PROVINCES } from '@/lib/validations/checkout';
+import { getAddressLocationWarning } from '@/lib/formatters';
 import {
   type Address,
   adminCreateUserAddress,
   updateAddress
 } from '@/lib/services/addresses.service';
 
-const SHIPPING_ADMIN_PATH = '/admin/envios';
-
-export function openShippingAdmin() {
-  window.open(SHIPPING_ADMIN_PATH, '_blank', 'noopener');
-}
-
 /**
- * La dirección se guarda aunque ninguna zona de envío cubra su CP: el admin
- * tiene que poder cargar la dirección real del cliente. Solo se avisa.
+ * La dirección se guarda aunque no se pueda ubicar o esté fuera del alcance de
+ * reparto: el admin tiene que poder cargar la dirección real del cliente. Solo se avisa.
  */
 export function notifyAddressSaved(address: Address, isEdit: boolean) {
   const title = isEdit ? 'Dirección actualizada' : 'Dirección guardada';
-  if (address.isDeliverable === false) {
-    toast.warning(title, {
-      description: `Por el momento no realizamos entregas al código postal ${address.postcode}.`,
-      action: { label: 'Ver zonas', onClick: openShippingAdmin }
-    });
+  const warning = getAddressLocationWarning(address);
+  if (warning) {
+    toast.warning(title, { description: warning });
   } else {
     toast.success(title);
   }

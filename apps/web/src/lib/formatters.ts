@@ -122,3 +122,40 @@ export function formatShippingBreakdown(order: {
   }
   return text;
 }
+
+/**
+ * Link de WhatsApp (wa.me) para un teléfono argentino guardado por el negocio.
+ * Conservador: deja solo dígitos, exige 10 a 13 y antepone 54 si falta.
+ * Devuelve null si el teléfono no sirve para armar el link.
+ */
+export function buildWhatsappLink(phone: string | null | undefined): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 13) return null;
+  const withCountry = digits.startsWith('54') ? digits : `54${digits}`;
+  return `https://wa.me/${withCountry}`;
+}
+
+/** Texto de plazo de entrega: "llega en 1-3 días", "llega en 2 días", null si no hay datos. */
+export function formatEstimatedDays(min: number | null, max: number | null): string | null {
+  if (min == null && max == null) return null;
+  if (min != null && max != null && min !== max) return `llega en ${min}-${max} días`;
+  const days = (min ?? max) as number;
+  return `llega en ${days} ${days === 1 ? 'día' : 'días'}`;
+}
+
+/**
+ * Aviso por ubicación de una dirección (solo con datos guardados, sin llamar a Google).
+ * Devuelve null si no hay nada que avisar.
+ */
+export function getAddressLocationWarning(address: {
+  geocodeStatus?: 'pending' | 'located' | 'not_found';
+  isDeliverable?: boolean;
+  distanceKm?: number | null;
+}): string | null {
+  if (address.geocodeStatus === 'not_found') return 'No pudimos ubicar esta dirección';
+  if (address.isDeliverable === false && address.distanceKm != null) {
+    return `Está a ${formatKm(address.distanceKm)} km, fuera de nuestra zona de reparto`;
+  }
+  return null;
+}

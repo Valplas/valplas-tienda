@@ -7,7 +7,12 @@ import type { StoreInfo, StoreInfoPayload, StoreSettings } from '@/types';
 // La API revalida el tag al cambiar el logo; el TTL es solo red de seguridad.
 const SETTINGS_REVALIDATE_SECONDS = 3600;
 
-const EMPTY_SETTINGS: StoreSettings = { logoUrl: null, logoWidth: null, logoHeight: null };
+const EMPTY_SETTINGS: StoreSettings = {
+  logoUrl: null,
+  logoWidth: null,
+  logoHeight: null,
+  contactPhone: null
+};
 
 /**
  * Configuración pública de la tienda. Nunca lanza: si la API falla el header

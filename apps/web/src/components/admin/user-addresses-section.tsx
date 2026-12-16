@@ -12,6 +12,7 @@ import {
   deleteAddress
 } from '@/lib/services/addresses.service';
 import { AdminAddressForm } from '@/components/admin/admin-address-form';
+import { getAddressLocationWarning } from '@/lib/formatters';
 
 interface UserAddressesSectionProps {
   userId: string;
@@ -102,7 +103,7 @@ export function UserAddressesSection({ userId, userName }: UserAddressesSectionP
                 <div className="flex flex-wrap items-center gap-2 font-medium">
                   {addr.alias}
                   {addr.isDefault && <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />}
-                  {addr.isDeliverable === false && <Badge variant="warning">Sin cobertura</Badge>}
+                  {addr.isDeliverable === false && <Badge variant="warning">Sin envíos</Badge>}
                 </div>
                 <div className="text-muted-foreground">
                   {addr.street} {addr.streetNumber}
@@ -112,6 +113,9 @@ export function UserAddressesSection({ userId, userName }: UserAddressesSectionP
                 <div className="text-muted-foreground">
                   {addr.city}, {addr.province} ({addr.postcode})
                 </div>
+                {getAddressLocationWarning(addr) && (
+                  <div className="text-amber-700">{getAddressLocationWarning(addr)}</div>
+                )}
                 {addr.notes && <div className="text-muted-foreground italic">{addr.notes}</div>}
               </div>
               <div className="flex shrink-0 gap-1">

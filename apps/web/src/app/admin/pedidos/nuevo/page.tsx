@@ -44,6 +44,7 @@ import { getAdminProducts } from '@/lib/services/products.service';
 import { getPriceLists, calculatePrice } from '@/lib/services/price-lists.service';
 import { adminCreateOrder } from '@/lib/services/orders.service';
 import { formatCurrency } from '@/lib/utils';
+import { getAddressLocationWarning } from '@/lib/formatters';
 import type { AdminUser, AdminUserWithAddresses } from '@/lib/services/users.service';
 import type { PriceList } from '@/types';
 
@@ -464,7 +465,7 @@ export default function NuevoPedidoPage() {
                         {addr.street} {addr.streetNumber}
                         {addr.floor ? `, Piso ${addr.floor}` : ''}
                         {addr.apartment ? ` ${addr.apartment}` : ''} — {addr.city} ({addr.postcode})
-                        {addr.isDeliverable === false ? ' · sin cobertura' : ''}
+                        {addr.isDeliverable === false ? ' · sin envío' : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -477,12 +478,12 @@ export default function NuevoPedidoPage() {
                     {selectedAddress.city}, {selectedAddress.province} ({selectedAddress.postcode})
                   </p>
                 )}
-                {selectedAddress?.isDeliverable === false && (
+                {selectedAddress && getAddressLocationWarning(selectedAddress) && (
                   <Alert variant="warning">
                     <AlertTriangle className="h-4 w-4" />
                     <AlertDescription>
-                      Ninguna zona de envío cubre el código postal {selectedAddress.postcode}. Podés
-                      crear el pedido igual si la entrega la coordinás por tu cuenta.
+                      {getAddressLocationWarning(selectedAddress)}. Podés crear el pedido igual si
+                      la entrega la coordinás por tu cuenta.
                     </AlertDescription>
                   </Alert>
                 )}

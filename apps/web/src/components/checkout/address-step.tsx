@@ -3,8 +3,8 @@
  * Step 1: Selección / alta / edición de la dirección de envío.
  * Persiste contra la API (createAddress / updateAddress) y entrega al
  * siguiente paso una Address con id real (UUID), requerido por la orden.
- * Una dirección sin cobertura de envío se guarda igual en la cuenta, pero no
- * se puede continuar con ella: se avisa que no hacemos entregas a esa zona.
+ * Una dirección que no se pudo ubicar o está fuera del alcance de reparto se guarda
+ * igual en la cuenta, pero no se puede continuar con ella: se avisa el motivo.
  */
 
 'use client';
@@ -28,6 +28,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Card, CardContent } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { getAddressLocationWarning } from '@/lib/formatters';
 import {
   Select,
   SelectContent,
@@ -122,7 +123,7 @@ export function AddressStep({
       if (saved.isDeliverable === false) {
         // Queda guardada en la cuenta, pero no se puede seguir con el envío
         toast.warning(editingId ? 'Dirección actualizada' : 'Dirección guardada', {
-          description: `Por el momento no realizamos entregas al código postal ${saved.postcode}.`
+          description: getAddressLocationWarning(saved) ?? undefined
         });
         setSelectedAddressId(saved.id);
         setEditingId(null);
@@ -176,7 +177,7 @@ export function AddressStep({
                           <div className="flex flex-wrap items-center gap-2 font-medium">
                             {address.alias}
                             {address.isDeliverable === false && (
-                              <Badge variant="warning">Sin envíos a esta zona</Badge>
+                              <Badge variant="warning">Sin envíos a esta dirección</Badge>
                             )}
                           </div>
                           <div className="text-sm text-muted-foreground mt-1">
@@ -211,11 +212,13 @@ export function AddressStep({
           {selectedNotDeliverable && selectedAddress && (
             <Alert variant="warning">
               <AlertTriangle className="h-4 w-4" />
-              <AlertTitle>No realizamos entregas a esta dirección</AlertTitle>
+              <AlertTitle>
+                {getAddressLocationWarning(selectedAddress) ??
+                  'No realizamos entregas a esta dirección'}
+              </AlertTitle>
               <AlertDescription>
-                Por el momento no hacemos envíos al código postal {selectedAddress.postcode}. La
-                dirección quedó guardada en tu cuenta: elegí otra o contactanos para coordinar la
-                entrega.
+                La dirección quedó guardada en tu cuenta: revisala, elegí otra o contactanos para
+                coordinar la entrega.
               </AlertDescription>
             </Alert>
           )}

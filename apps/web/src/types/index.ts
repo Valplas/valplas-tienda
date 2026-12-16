@@ -69,12 +69,13 @@ export interface Address {
   city: string;
   province: string;
   postcode: string;
-  latitude?: number;
-  longitude?: number;
-  placeId?: string; // Google Maps
   isDefault: boolean;
-  /** Alguna zona de envío activa cubre el CP */
+  /** Estado de la ubicación en el mapa (solo lectura, lo resuelve la API) */
+  geocodeStatus?: 'pending' | 'located' | 'not_found';
+  /** false si no se pudo ubicar o está fuera del alcance de reparto */
   isDeliverable?: boolean;
+  /** Distancia al depósito guardada, si ya se calculó */
+  distanceKm?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -243,7 +244,9 @@ export interface ShippingOption {
   carrierId: string;
   carrierName: string;
   cost: number;
-  estimatedDays: number;
+  distanceKm: number | null;
+  estimatedDaysMin: number | null;
+  estimatedDaysMax: number | null;
 }
 
 // ============================================================================
@@ -420,6 +423,8 @@ export interface StoreSettings {
   logoUrl: string | null;
   logoWidth: number | null;
   logoHeight: number | null;
+  /** Teléfono de contacto del negocio (null si no está cargado) */
+  contactPhone: string | null;
 }
 
 // ============================================================================

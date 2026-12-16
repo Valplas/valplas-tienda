@@ -68,6 +68,8 @@ export interface Order {
   carrierName?: string | null;
   /** El envío lo gestiona un proveedor externo: la dirección no se puede editar */
   shippingCarrierIsExternal?: boolean;
+  /** Canal de venta del pedido: define el canal de la cotización de envío */
+  salesChannel?: 'web' | 'whatsapp' | 'admin' | 'legacy';
   items: Array<{
     id: string;
     productId: string;

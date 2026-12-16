@@ -14,14 +14,15 @@ export interface Address {
   city: string;
   province: string;
   postcode: string;
-  latitude: number | null;
-  longitude: number | null;
-  placeId: string | null;
   notes: string | null;
   isDefault: boolean;
   isActive: boolean;
-  /** Alguna zona de envío activa cubre el CP. La dirección se guarda igual si es false. */
-  isDeliverable?: boolean;
+  /** Ubicación en el mapa: 'pending' hasta la primera cotización. */
+  geocodeStatus: 'pending' | 'located' | 'not_found';
+  /** false si no se pudo ubicar o está fuera del alcance. La dirección se guarda igual. */
+  isDeliverable: boolean;
+  /** Distancia al depósito guardada (null si todavía no se calculó). */
+  distanceKm: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -35,9 +36,6 @@ export interface CreateAddressInput {
   city: string;
   province: string;
   postcode: string;
-  latitude?: number;
-  longitude?: number;
-  placeId?: string;
   notes?: string;
   isDefault?: boolean;
 }
@@ -51,9 +49,6 @@ export interface UpdateAddressInput {
   city?: string;
   province?: string;
   postcode?: string;
-  latitude?: number;
-  longitude?: number;
-  placeId?: string;
   notes?: string;
   isDefault?: boolean;
   isActive?: boolean;
@@ -92,9 +87,6 @@ export async function createAddress(data: CreateAddressInput): Promise<Address> 
     city: data.city,
     province: data.province,
     postcode: data.postcode,
-    latitude: data.latitude,
-    longitude: data.longitude,
-    place_id: data.placeId,
     notes: data.notes,
     is_default: data.isDefault
   });
@@ -119,9 +111,6 @@ export async function updateAddress(id: string, data: UpdateAddressInput): Promi
     city: data.city,
     province: data.province,
     postcode: data.postcode,
-    latitude: data.latitude,
-    longitude: data.longitude,
-    place_id: data.placeId,
     notes: data.notes,
     is_default: data.isDefault,
     is_active: data.isActive
@@ -161,9 +150,6 @@ export async function adminCreateUserAddress(
     city: data.city,
     province: data.province,
     postcode: data.postcode,
-    latitude: data.latitude,
-    longitude: data.longitude,
-    place_id: data.placeId,
     notes: data.notes,
     is_default: data.isDefault
   });
