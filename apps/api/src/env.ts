@@ -110,6 +110,9 @@ export const env = {
   // Secreto para firmar (HMAC-SHA256) el webhook saliente. Compartido con el bot.
   BOT_WEBHOOK_SECRET: getEnv('BOT_WEBHOOK_SECRET', ''),
 
+  // Google Maps (Geocoding + Routes) para el envío por distancia.
+  GOOGLE_MAPS_API_KEY: getEnv('GOOGLE_MAPS_API_KEY', ''),
+
   // Andreani (envíos). ANDREANI_MODE: disabled | mock | qa | prod. disabled = integración apagada;
   // mock = simulador local (rechazado en producción); qa/prod = API real (exigen credenciales).
   ANDREANI_MODE: getEnv('ANDREANI_MODE', 'disabled'),

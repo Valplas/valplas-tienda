@@ -11,8 +11,15 @@
 // maria@test.com) usan ese dominio y el cleanup viejo los destruía, rompiendo
 // cualquier suite que dependiera del seed.
 
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { query } from '../infrastructure/database/client.js';
+import { googleMapsFake } from './fakes/google-maps.fake.js';
+
+// Ningún test llama a Google real: todo el módulo se reemplaza por el fake.
+vi.mock(
+  '../infrastructure/external/google-maps/index.js',
+  () => import('./fakes/google-maps.fake.js')
+);
 
 const TEST_USER_MATCH = "(email LIKE '%@vitest.local' OR email LIKE 'vitest.%@sinmail.local')";
 const TEST_USERS = `SELECT id FROM users WHERE ${TEST_USER_MATCH}
@@ -20,6 +27,7 @@ const TEST_USERS = `SELECT id FROM users WHERE ${TEST_USER_MATCH}
 const TEST_ORDERS = `SELECT id FROM orders WHERE user_id IN (${TEST_USERS})`;
 
 afterEach(async () => {
+  googleMapsFake.reset();
   // Orden: hijos → padres (FKs sin CASCADE en varios casos)
   await query(`DELETE FROM refresh_tokens WHERE user_id IN (${TEST_USERS})`);
   await query(`DELETE FROM order_items WHERE order_id IN (${TEST_ORDERS})`);
