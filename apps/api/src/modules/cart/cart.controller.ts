@@ -12,7 +12,8 @@ export async function getCart(req: Request, res: Response, next: NextFunction) {
     const cartWithDetails = await cartService.getCartWithDetails(cart);
 
     // Si el carrito cambió (productos eliminados o cantidades ajustadas), actualizar cookie.
-    // Conservar la presentación (priceListId): sin ella los bultos pasan a contarse como unidades.
+    // Conservar la presentación (priceListId); las líneas sin ella ya no llegan acá
+    // (getCartWithDetails las descarta), así que el spread condicional es solo defensivo.
     const updatedCart = {
       items: cartWithDetails.items.map((item) => ({
         productId: item.productId,

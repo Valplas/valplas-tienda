@@ -72,7 +72,7 @@ export const createCustomerAddressSchema = createAddressSchema.extend({
 // Las claves desconocidas se descartan (como siempre), p. ej. campos de un /quote reenviados.
 const botPresentationItemSchema = z.object({
   product_id: z.string().uuid(),
-  // Obligatoria: sin ella el pedido se vendería a costo
+  // Obligatoria: sin ella el pedido se rechaza (nunca se vende a costo)
   price_list_id: z.string().uuid(),
   // Bultos de la presentación, no unidades sueltas
   quantity: z.number().int().min(1).max(10000)

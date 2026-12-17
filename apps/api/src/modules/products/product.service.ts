@@ -30,9 +30,9 @@ export function resolveIsActiveFilter(
 
 /**
  * Quita el costo y agrega el precio de venta efectivo. Misma regla que
- * EFFECTIVE_PRICE_SQL del catálogo: tier de menor min_quantity, o cost_price
- * si el producto no tiene lista asignada. Los tiers vienen ordenados por
- * nombre de lista, por eso se busca el mínimo explícitamente.
+ * EFFECTIVE_PRICE_SQL del catálogo: tier de menor min_quantity. Un producto
+ * sin tiers de lista web activa no se vende ni se muestra: lanza PRODUCT_NOT_FOUND.
+ * Los tiers vienen ordenados por nombre de lista, por eso se busca el mínimo explícitamente.
  */
 export function toPublicProduct(
   product: ProductWithDetails,

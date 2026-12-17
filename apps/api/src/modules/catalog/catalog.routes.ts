@@ -26,7 +26,7 @@ const router = Router();
  *       - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
  *     responses:
  *       200:
- *         description: "Lista paginada { data, pagination } (sin tags ni costos)."
+ *         description: "Lista paginada { data, pagination } (sin tags ni costos). Solo productos con lista de precio web activa."
  *       400:
  *         description: INVALID_PARAM (category_id o brand_id no son UUID)
  */
