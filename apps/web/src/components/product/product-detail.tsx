@@ -5,13 +5,10 @@
 
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { Product } from '@/types';
 import { ProductGallery } from './product-gallery';
 import { StockBadge } from './stock-badge';
-import { QuantitySelector } from './quantity-selector';
-import { AddToCartButton } from './add-to-cart-button';
 import { PriceTierSelector } from './price-tier-selector';
 import { formatPrice } from '@/lib/formatters';
 import { Separator } from '@/components/ui/separator';
@@ -31,11 +28,8 @@ interface ProductDetailProps {
 }
 
 export function ProductDetail({ product, className }: ProductDetailProps) {
-  const [quantity, setQuantity] = useState(1);
   const hasTiers = product.tiers && product.tiers.length > 0;
-  const isOutOfStock = product.availableStock === 0;
   const attributes = product.attributes ?? [];
-  const maxQuantity = Math.min(product.availableStock, 999);
 
   return (
     <div className={cn('space-y-6', className)}>
@@ -135,41 +129,14 @@ export function ProductDetail({ product, className }: ProductDetailProps) {
 
           <Separator />
 
-          {/* Tier selector or simple add-to-cart */}
-          {hasTiers ? (
+          {/* Presentation selector (every sale needs a price list) */}
+          {hasTiers && (
             <PriceTierSelector
               productId={product.id}
               productName={product.name}
               tiers={product.tiers!}
               availableStock={product.availableStock}
             />
-          ) : (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Cantidad</label>
-                <QuantitySelector
-                  value={quantity}
-                  min={1}
-                  max={maxQuantity}
-                  onChange={setQuantity}
-                />
-              </div>
-
-              <AddToCartButton
-                productId={product.id}
-                productName={product.name}
-                quantity={quantity}
-                disabled={isOutOfStock}
-                className="w-full"
-                size="lg"
-              />
-
-              {isOutOfStock && (
-                <p className="text-center text-sm text-muted-foreground">
-                  Producto sin stock disponible
-                </p>
-              )}
-            </div>
           )}
         </div>
       </div>

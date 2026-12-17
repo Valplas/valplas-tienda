@@ -50,9 +50,10 @@ export function ProductCard({ product, className }: ProductCardProps) {
   const handleAddToCart = async () => {
     // counter = cantidad de bultos. El backend multiplica por minQuantity del tier.
     // Pasar el priceListId del tier para que el carrito use el precio de lista.
+    if (!selectedTier) return;
     setIsLoading(true);
     try {
-      await addItem(product.id, counter, selectedTier?.priceListId);
+      await addItem(product.id, counter, selectedTier.priceListId);
       toast.success('Producto agregado', {
         description: `${product.name} (x${totalUnits}) se agregó al carrito`
       });
@@ -186,7 +187,7 @@ export function ProductCard({ product, className }: ProductCardProps) {
 
         <Button
           onClick={handleAddToCart}
-          disabled={isOutOfStock || isLoading}
+          disabled={isOutOfStock || isLoading || !selectedTier}
           size="sm"
           className="flex-1"
           aria-label="Agregar al carrito"

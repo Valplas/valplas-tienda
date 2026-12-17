@@ -53,7 +53,7 @@ export async function getCart(): Promise<Cart> {
 export async function addToCart(
   productId: string,
   quantity: number,
-  priceListId?: string
+  priceListId: string
 ): Promise<Cart> {
   const response = await post<CartResponse>('/cart/items', { productId, quantity, priceListId });
 

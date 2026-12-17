@@ -48,7 +48,7 @@ export function PriceTierSelector({
   const handleAddToCart = async () => {
     setIsLoading(true);
     try {
-      await addItem(productId, bundleCount, selectedTierId);
+      await addItem(productId, bundleCount, selectedTier.priceListId);
       toast.success('Producto agregado', {
         description: `${productName} (${bundleCount} × ${selectedTier.label || presentationLabel(selectedTier.minQuantity)})`
       });

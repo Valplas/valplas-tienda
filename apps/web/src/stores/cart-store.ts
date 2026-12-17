@@ -63,7 +63,7 @@ export const useCartStore = create<CartStore>((set, get) => ({
   itemCount: 0,
 
   // Actions
-  addItem: async (productId, quantity = 1, priceListId?: string) => {
+  addItem: async (productId, quantity, priceListId) => {
     const { setLoading } = get();
     setLoading(true);
 
