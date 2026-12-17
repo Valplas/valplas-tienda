@@ -4,15 +4,29 @@
 // - usuarios `*@vitest.local` (ver helpers.ts)
 // - usuarios legacy de test `vitest.*@sinmail.local` (createLegacyUser)
 // - cuentas absorbidas en un merge de test (email NULL, merged_into_id → usuario de test)
-// - carriers/zonas de envío con prefijo `vitest-`
+// - carriers de envío con prefijo `vitest-`
 // - categorías/marcas con slug `vitest-`
 //
 // IMPORTANTE: no borrar por `%test.com` — los usuarios seed (cliente@test.com,
 // maria@test.com) usan ese dominio y el cleanup viejo los destruía, rompiendo
 // cualquier suite que dependiera del seed.
 
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { query } from '../infrastructure/database/client.js';
+import { googleMapsFake } from './fakes/google-maps.fake.js';
+import { shippingSettingsFake } from './fakes/shipping-settings.fake.js';
+
+// Ningún test llama a Google real: todo el módulo se reemplaza por el fake.
+vi.mock(
+  '../infrastructure/external/google-maps/index.js',
+  () => import('./fakes/google-maps.fake.js')
+);
+
+// Ningún test escribe las filas reales web/bot ni el depósito: el repositorio se reemplaza por el fake.
+vi.mock(
+  '../modules/shipping/shipping-settings.repository.js',
+  () => import('./fakes/shipping-settings.fake.js')
+);
 
 const TEST_USER_MATCH = "(email LIKE '%@vitest.local' OR email LIKE 'vitest.%@sinmail.local')";
 const TEST_USERS = `SELECT id FROM users WHERE ${TEST_USER_MATCH}
@@ -20,6 +34,8 @@ const TEST_USERS = `SELECT id FROM users WHERE ${TEST_USER_MATCH}
 const TEST_ORDERS = `SELECT id FROM orders WHERE user_id IN (${TEST_USERS})`;
 
 afterEach(async () => {
+  googleMapsFake.reset();
+  shippingSettingsFake.reset();
   // Orden: hijos → padres (FKs sin CASCADE en varios casos)
   await query(`DELETE FROM refresh_tokens WHERE user_id IN (${TEST_USERS})`);
   await query(`DELETE FROM order_items WHERE order_id IN (${TEST_ORDERS})`);
@@ -31,9 +47,7 @@ afterEach(async () => {
     `DELETE FROM users WHERE merged_into_id IN (SELECT id FROM users WHERE ${TEST_USER_MATCH})`
   );
   await query(`DELETE FROM users WHERE ${TEST_USER_MATCH}`);
-  // shipping_rates cae por CASCADE al borrar el carrier
   await query("DELETE FROM shipping_carriers WHERE code LIKE 'vitest-%'");
-  await query("DELETE FROM shipping_zones WHERE name LIKE 'vitest-%'");
   // Banners antes que categorías (link_category_id es SET NULL, pero así no
   // quedan banners de test apuntando a nada)
   await query("DELETE FROM banners WHERE title LIKE 'vitest-%'");

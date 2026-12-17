@@ -2,6 +2,9 @@
 // ENUMS
 // ============================================================================
 
+/** Estado de ubicación de una dirección; 'pinned' = punto compartido por WhatsApp */
+export type GeocodeStatus = 'pending' | 'located' | 'not_found' | 'pinned';
+
 export enum UserRole {
   OWNER = 'owner',
   ADMIN = 'admin',
@@ -69,12 +72,13 @@ export interface Address {
   city: string;
   province: string;
   postcode: string;
-  latitude?: number;
-  longitude?: number;
-  placeId?: string; // Google Maps
   isDefault: boolean;
-  /** Alguna zona de envío activa cubre el CP */
+  /** Estado de la ubicación en el mapa (solo lectura, lo resuelve la API) */
+  geocodeStatus?: GeocodeStatus;
+  /** false si no se pudo ubicar o está fuera del alcance de reparto */
   isDeliverable?: boolean;
+  /** Distancia al depósito guardada, si ya se calculó */
+  distanceKm?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -239,34 +243,13 @@ export interface Cart {
 // SHIPPING
 // ============================================================================
 
-export interface ShippingZone {
-  id: string;
-  name: string;
-  province: string;
-  postcodes: string[]; // e.g., ["1000-1999", "2000-2500"]
-  excludedPostcodes?: string[]; // CPs específicos excluidos
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ShippingRate {
-  id: string;
-  zoneId: string;
-  carrierName: string; // "Valplas Express", "Andreani", etc.
-  minAmount: number; // Monto mínimo del carrito
-  cost: number;
-  estimatedDays: number;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface ShippingOption {
   carrierId: string;
   carrierName: string;
   cost: number;
-  estimatedDays: number;
+  distanceKm: number | null;
+  estimatedDaysMin: number | null;
+  estimatedDaysMax: number | null;
 }
 
 // ============================================================================
@@ -443,6 +426,8 @@ export interface StoreSettings {
   logoUrl: string | null;
   logoWidth: number | null;
   logoHeight: number | null;
+  /** Teléfono de contacto del negocio (null si no está cargado) */
+  contactPhone: string | null;
 }
 
 // ============================================================================
@@ -484,6 +469,7 @@ export interface StoreInfo {
   contactPhone: string | null;
   contactEmail: string | null;
   additionalInfo: string | null;
+  shippingPolicy: string | null;
   updatedAt: string | null;
 }
 
@@ -504,4 +490,5 @@ export interface StoreInfoPayload {
   contact_phone: string | null;
   contact_email: string | null;
   additional_info: string | null;
+  shipping_policy: string | null;
 }

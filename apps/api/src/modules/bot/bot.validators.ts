@@ -51,6 +51,18 @@ export const findOrCreateCustomerSchema = z.object({
 
 export const customerIdParamsSchema = z.object({ id: z.string().uuid() });
 
+export const addressLocationParamsSchema = z.object({
+  id: z.string().uuid(),
+  addressId: z.string().uuid()
+});
+
+// Los límites de Argentina los valida el dominio (INVALID_LOCATION); acá solo números finitos
+export const setAddressLocationSchema = z.object({
+  latitude: z.number().finite(),
+  longitude: z.number().finite()
+});
+export type SetAddressLocationInput = z.infer<typeof setAddressLocationSchema>;
+
 // Misma validación que el alta de direcciones web; el alias es opcional desde WhatsApp.
 export const createCustomerAddressSchema = createAddressSchema.extend({
   alias: z.string().min(2).max(50).optional().default('WhatsApp')

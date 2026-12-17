@@ -1,64 +1,12 @@
 // apps/api/src/modules/shipping/shipping.controller.ts
 
 import type { Request, Response, NextFunction } from 'express';
+import type { ShippingChannel } from './shipping-settings.types.js';
 import * as shippingDomain from './shipping.domain.js';
+import * as settingsDomain from './shipping-settings.domain.js';
+import type { UpdateChannelSettingsBody } from './shipping-settings.validators.js';
+import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { ApiResponseBuilder as ApiResponse } from '../../shared/utils/api-response.js';
-
-// ============= SHIPPING ZONES =============
-
-export async function getAllZones(req: Request, res: Response, next: NextFunction) {
-  try {
-    const { page, limit, is_active } = req.query;
-
-    const result = await shippingDomain.getAllZones({
-      page: Number(page) || 1,
-      limit: Number(limit) || 20,
-      is_active: is_active === 'true' ? true : is_active === 'false' ? false : undefined
-    });
-
-    return res.json(
-      ApiResponse.paginated(result.zones, Number(page) || 1, Number(limit) || 20, result.total)
-    );
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function getZoneById(req: Request, res: Response, next: NextFunction) {
-  try {
-    const zone = await shippingDomain.getZoneById(req.params.id as string as string);
-    return res.json(ApiResponse.success(zone));
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function createZone(req: Request, res: Response, next: NextFunction) {
-  try {
-    const zone = await shippingDomain.createZone(req.body);
-    return res.status(201).json(ApiResponse.success(zone));
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function updateZone(req: Request, res: Response, next: NextFunction) {
-  try {
-    const zone = await shippingDomain.updateZone(req.params.id as string as string, req.body);
-    return res.json(ApiResponse.success(zone));
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function deleteZone(req: Request, res: Response, next: NextFunction) {
-  try {
-    await shippingDomain.deleteZone(req.params.id as string as string);
-    return res.json(ApiResponse.success({ message: 'Zona eliminada correctamente' }));
-  } catch (error) {
-    next(error);
-  }
-}
 
 // ============= SHIPPING CARRIERS =============
 
@@ -116,76 +64,79 @@ export async function deleteCarrier(req: Request, res: Response, next: NextFunct
   }
 }
 
-// ============= SHIPPING RATES =============
-
-export async function getAllRates(req: Request, res: Response, next: NextFunction) {
-  try {
-    const { page, limit, zone_id, carrier_id, is_active } = req.query;
-
-    const result = await shippingDomain.getAllRates({
-      page: Number(page) || 1,
-      limit: Number(limit) || 20,
-      zone_id: zone_id as string,
-      carrier_id: carrier_id as string,
-      is_active: is_active === 'true' ? true : is_active === 'false' ? false : undefined
-    });
-
-    return res.json(
-      ApiResponse.paginated(result.rates, Number(page) || 1, Number(limit) || 20, result.total)
-    );
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function getRateById(req: Request, res: Response, next: NextFunction) {
-  try {
-    const rate = await shippingDomain.getRateById(req.params.id as string as string);
-    return res.json(ApiResponse.success(rate));
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function createRate(req: Request, res: Response, next: NextFunction) {
-  try {
-    const rate = await shippingDomain.createRate(req.body);
-    return res.status(201).json(ApiResponse.success(rate));
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function updateRate(req: Request, res: Response, next: NextFunction) {
-  try {
-    const rate = await shippingDomain.updateRate(req.params.id as string as string, req.body);
-    return res.json(ApiResponse.success(rate));
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function deleteRate(req: Request, res: Response, next: NextFunction) {
-  try {
-    await shippingDomain.deleteRate(req.params.id as string as string);
-    return res.json(ApiResponse.success({ message: 'Tarifa eliminada correctamente' }));
-  } catch (error) {
-    next(error);
-  }
-}
-
-// ============= SHIPPING QUOTES =============
+// ============= SHIPPING QUOTE =============
 
 export async function getShippingQuote(req: Request, res: Response, next: NextFunction) {
   try {
-    const { postcode, cart_total } = req.query;
+    const { address_id, cart_total, channel } = req.query;
 
-    const quotes = await shippingDomain.getShippingQuote({
-      postcode: postcode as string,
-      cart_total: Number(cart_total)
+    const result = await shippingDomain.getShippingQuote(req.user as AuthenticatedUser, {
+      address_id: address_id as string,
+      cart_total: Number(cart_total),
+      channel: channel as ShippingChannel | undefined
     });
 
-    return res.json(ApiResponse.success(quotes));
+    return res.json(ApiResponse.success(result));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// ============= SHIPPING SETTINGS (admin) =============
+
+export async function getSettings(_req: Request, res: Response, next: NextFunction) {
+  try {
+    return res.json(ApiResponse.success(await settingsDomain.getSettings()));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateDepot(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user as AuthenticatedUser;
+    const depot = await settingsDomain.updateDepot(String(req.body.address).trim(), user.userId);
+    return res.json(ApiResponse.success(depot));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateChannelSettings(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user as AuthenticatedUser;
+    const body = req.body as UpdateChannelSettingsBody;
+    const saved = await settingsDomain.updateChannel(
+      req.params.channel as ShippingChannel,
+      {
+        is_active: body.is_active,
+        carrier_id: body.carrier_id,
+        price_per_km: body.price_per_km,
+        max_distance_km: body.max_distance_km,
+        free_shipping_bands: (body.free_shipping_bands ?? []).map((band) => ({
+          max_km: band.max_km,
+          min_amount: band.min_amount
+        })),
+        estimated_days_min: body.estimated_days_min,
+        estimated_days_max: body.estimated_days_max
+      },
+      user.userId
+    );
+    return res.json(ApiResponse.success(saved));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function simulateShipping(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { channel, address_text, subtotal } = req.body;
+    const result = await settingsDomain.simulate({
+      channel,
+      address_text: String(address_text).trim(),
+      subtotal
+    });
+    return res.json(ApiResponse.success(result));
   } catch (error) {
     next(error);
   }

@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import dayjs from 'dayjs';
 import type { Order } from './services/orders.service';
 import { formatCurrency } from './utils';
+import { googleMapsPointUrl } from './formatters';
 
 // A4: 210 × 297 mm, margins: left=14, right=196
 const LEFT_COL = 14;
@@ -49,7 +50,10 @@ function addOrderPage(doc: jsPDF, order: Order) {
   const row1Y = 32;
   const row2Y = row1Y + nameLines.length * LINE_H + ROW_GAP;
   const row3Y = row2Y + addrLines.length * LINE_H + ROW_GAP;
-  const tableStartY = row3Y + LINE_H + ROW_GAP;
+  const hasPoint =
+    typeof order.shippingLatitude === 'number' && typeof order.shippingLongitude === 'number';
+  const row4Y = row3Y + LINE_H + ROW_GAP;
+  const tableStartY = (hasPoint ? row4Y : row3Y) + LINE_H + ROW_GAP;
 
   // ── Title line: Orden # (left) + Fecha (right) ─────────────────────────────
   doc.setFont('helvetica', 'bold');
@@ -86,6 +90,27 @@ function addOrderPage(doc: jsPDF, order: Order) {
   doc.text('Total:', PAGE_WIDTH - 45, row3Y);
   doc.setFont('helvetica', 'normal');
   doc.text(formatCurrency(order.total), PAGE_WIDTH, row3Y, { align: 'right' });
+
+  // ── Punto WhatsApp (solo si el pedido tiene punto de entrega) ──────────────
+  if (hasPoint) {
+    const lat = order.shippingLatitude as number;
+    const lng = order.shippingLongitude as number;
+    doc.setFont('helvetica', 'bold');
+    doc.text('Punto WhatsApp:', LEFT_COL, row4Y);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(0, 0, 238);
+    doc.textWithLink(
+      `${lat}, ${lng}  ${googleMapsPointUrl(lat, lng)}`,
+      LEFT_COL + LABEL_W + 10,
+      row4Y,
+      {
+        url: googleMapsPointUrl(lat, lng)
+      }
+    );
+    doc.setTextColor(0, 0, 0);
+    doc.setFontSize(12);
+  }
 
   // ── Divider ────────────────────────────────────────────────────────────────
   doc.setDrawColor(200, 200, 200);

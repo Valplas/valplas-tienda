@@ -51,6 +51,13 @@ export interface Order {
   status: OrderStatus;
   subtotal: number;
   shippingCost: number;
+  /** Distancia cobrada (km); null si el pedido no se cotizó por km */
+  shippingDistanceKm?: number | null;
+  shippingPricePerKm?: number | null;
+  /** Punto de entrega compartido por WhatsApp; null si no hay */
+  shippingLatitude?: number | null;
+  shippingLongitude?: number | null;
+  shippingFreeFrom?: number | null;
   total: number;
   paymentMethod: string;
   paymentId: string | null;
@@ -64,6 +71,8 @@ export interface Order {
   carrierName?: string | null;
   /** El envío lo gestiona un proveedor externo: la dirección no se puede editar */
   shippingCarrierIsExternal?: boolean;
+  /** Canal de venta del pedido: define el canal de la cotización de envío */
+  salesChannel?: 'web' | 'whatsapp' | 'admin' | 'legacy';
   items: Array<{
     id: string;
     productId: string;

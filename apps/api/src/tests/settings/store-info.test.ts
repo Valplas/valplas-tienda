@@ -32,7 +32,8 @@ const COLUMNS = [
   'price_list_url',
   'contact_phone',
   'contact_email',
-  'additional_info'
+  'additional_info',
+  'shipping_policy'
 ];
 let server: Server;
 let base: string;
@@ -98,7 +99,8 @@ const FULL = {
   price_list_url: 'https://valplas.net/lista.pdf',
   contact_phone: '011 4123-4567',
   contact_email: 'Ventas@Valplas.NET',
-  additional_info: 'Info extra'
+  additional_info: 'Info extra',
+  shipping_policy: ' Envíos de lunes a viernes. '
 };
 
 describe('store info', () => {
@@ -124,9 +126,24 @@ describe('store info', () => {
       priceListUrl: 'https://valplas.net/lista.pdf',
       contactPhone: '+541141234567',
       contactEmail: 'ventas@valplas.net',
-      additionalInfo: 'Info extra'
+      additionalInfo: 'Info extra',
+      shippingPolicy: 'Envíos de lunes a viernes.'
     });
     expect(body.data.updatedAt).toBeTruthy();
+  });
+
+  it('shipping_policy: vacío → null, más de 2000 caracteres → 400, y no toca el depósito', async () => {
+    const depotBefore = (
+      await query('SELECT depot_address, depot_place_id FROM store_settings WHERE id = 1')
+    ).rows[0];
+    await put(FULL);
+    await put({ ...FULL, shipping_policy: '' });
+    expect((await botInfo()).body.data.shippingPolicy).toBeNull();
+    expect((await put({ shipping_policy: 'x'.repeat(2001) })).status).toBe(400);
+    const depotAfter = (
+      await query('SELECT depot_address, depot_place_id FROM store_settings WHERE id = 1')
+    ).rows[0];
+    expect(depotAfter).toEqual(depotBefore);
   });
 
   it('GET admin devuelve lo guardado', async () => {

@@ -83,15 +83,6 @@ async function seedComplete() {
 
     // 4. SHIPPING
     console.log('\n🚚 Creando envíos...');
-    const zones = await query(`
-      INSERT INTO shipping_zones (name, base_cost, free_shipping_threshold, provinces, excluded_postcodes, is_active)
-      VALUES
-        ('CABA', 150000, 5000000, '["CABA"]', '[]', true),
-        ('GBA Norte', 200000, 5000000, '["Buenos Aires"]', '[]', true)
-      ON CONFLICT DO NOTHING
-      RETURNING id, name
-    `);
-
     const carriers = await query(`
       INSERT INTO shipping_carriers (name, code, is_active)
       VALUES
@@ -100,20 +91,7 @@ async function seedComplete() {
       RETURNING id, name
     `);
 
-    if (zones.rows.length > 0 && carriers.rows.length > 0) {
-      await query(
-        `
-        INSERT INTO shipping_rates (zone_id, carrier_id, min_amount, max_amount, price, estimated_days_min, estimated_days_max, is_active)
-        VALUES
-          ($1, $2, 0, 5000000, 150000, 2, 3, true),
-          ($1, $2, 5000001, NULL, 0, 2, 3, true),
-          ($1, $3, 0, NULL, 250000, 1, 1, true)
-      `,
-        [zones.rows[0].id, carriers.rows[0].id, carriers.rows[1].id]
-      );
-
-      console.log(`  ✓ ${zones.rows.length} zonas, ${carriers.rows.length} carriers`);
-    }
+    console.log(`  ✓ ${carriers.rows.length} carriers`);
 
     console.log('\n🎉 ¡Seed completado!\n');
     console.log('👤 Usuarios de prueba (contraseña: ver SEED_PASSWORD o el log de arriba):');

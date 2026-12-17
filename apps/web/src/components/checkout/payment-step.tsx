@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
-import { formatPrice } from '@/lib/formatters';
+import { formatPrice, formatEstimatedDays } from '@/lib/formatters';
 import { presentationLabel } from '@/lib/pricing';
 import { ShippingOption, CartItem } from '@/types';
 import { type Address } from '@/lib/services/addresses.service';
@@ -48,6 +48,10 @@ export function PaymentStep({
 
   // El costo del envío ya viene resuelto desde la cotización (0 = gratis).
   const shippingCost = shippingOption.cost;
+  const estimatedDaysText = formatEstimatedDays(
+    shippingOption.estimatedDaysMin,
+    shippingOption.estimatedDaysMax
+  );
   const total = subtotal + shippingCost;
 
   const handlePayment = async () => {
@@ -169,10 +173,11 @@ export function PaymentStep({
             <div className="text-sm">
               <div className="font-medium mb-1">Método de envío</div>
               <div className="text-muted-foreground">{shippingOption.carrierName}</div>
-              <div className="text-muted-foreground text-xs">
-                Entrega en {shippingOption.estimatedDays}{' '}
-                {shippingOption.estimatedDays === 1 ? 'día hábil' : 'días hábiles'}
-              </div>
+              {estimatedDaysText && (
+                <div className="text-muted-foreground text-xs">
+                  {estimatedDaysText.charAt(0).toUpperCase() + estimatedDaysText.slice(1)}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>

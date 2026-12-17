@@ -29,9 +29,6 @@ export async function seedDatabase(): Promise<void> {
     // 6. Create user addresses
     await seedUserAddresses();
 
-    // 7. Create shipping zones
-    await seedShippingZones();
-
     logger.info('Database seeding completed successfully');
   } catch (error) {
     logger.error('Error seeding database:', {
@@ -453,74 +450,6 @@ async function seedUserAddresses(): Promise<void> {
   }
 
   logger.info('User addresses seeded successfully');
-}
-
-/**
- * Seed shipping zones
- */
-async function seedShippingZones(): Promise<void> {
-  logger.info('Seeding shipping zones...');
-
-  const zones = [
-    {
-      name: 'CABA - Capital Federal',
-      description: 'Ciudad Autónoma de Buenos Aires',
-      base_cost: 150000, // $1.500,00
-      free_shipping_threshold: 2000000, // $20.000,00
-      postcodes: [
-        '1000',
-        '1001',
-        '1002',
-        '1003',
-        '1004',
-        '1005',
-        '1006',
-        '1007',
-        '1010',
-        '1043',
-        '1425'
-      ]
-    },
-    {
-      name: 'GBA - Zona Norte',
-      description: 'Gran Buenos Aires - Zona Norte (San Isidro, Vicente López, etc)',
-      base_cost: 200000, // $2.000,00
-      free_shipping_threshold: 2500000, // $25.000,00
-      postcodes: ['1602', '1603', '1636', '1638', '1640', '1642']
-    },
-    {
-      name: 'GBA - Zona Sur',
-      description: 'Gran Buenos Aires - Zona Sur (Lomas, Quilmes, etc)',
-      base_cost: 220000, // $2.200,00
-      free_shipping_threshold: 3000000, // $30.000,00
-      postcodes: ['1832', '1854', '1878', '1880', '1882', '1884']
-    }
-  ];
-
-  for (const zone of zones) {
-    const zoneResult = await query(
-      `INSERT INTO shipping_zones (name, description, base_cost, free_shipping_threshold, is_active)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (name) DO NOTHING
-       RETURNING id`,
-      [zone.name, zone.description, zone.base_cost, zone.free_shipping_threshold, true]
-    );
-
-    const zoneId = zoneResult.rows[0]?.id;
-    if (!zoneId) continue; // already exists
-
-    // Insert postcodes for this zone
-    for (const postcode of zone.postcodes) {
-      await query(
-        `INSERT INTO zone_postcodes (zone_id, postcode, is_excluded)
-         VALUES ($1, $2, $3)
-         ON CONFLICT DO NOTHING`,
-        [zoneId, postcode, false]
-      );
-    }
-  }
-
-  logger.info('Shipping zones seeded successfully');
 }
 
 // Run seed if called directly (compatible con Windows y Unix)

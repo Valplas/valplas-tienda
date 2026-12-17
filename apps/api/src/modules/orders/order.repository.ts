@@ -17,6 +17,7 @@ import type {
 } from './order.types.js';
 import type { User } from '../users/user.types.js';
 import { INACTIVE_SHIPMENT_STATUSES } from '../shipments/shipment.types.js';
+import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
 import type { ShipmentWithEvents } from '../shipments/shipment.types.js';
 import { fromBoundSql, toBoundSql } from '../../shared/utils/date-range.js';
 import {
@@ -423,6 +424,11 @@ export async function findOrderWithDetails(id: string): Promise<OrderWithDetails
         latitude: null,
         longitude: null,
         place_id: null,
+        geocode_status: 'pending' as const,
+        geocoded_at: null,
+        route_distance_m: null,
+        route_origin_place_id: null,
+        route_computed_at: null,
         notes: null,
         is_default: false,
         is_active: true,
@@ -459,6 +465,16 @@ export interface OrderShippingSnapshot {
   shipping_province: string;
   shipping_postcode: string;
   carrier_name: string;
+  /** Distancia cotizada y regla aplicada; se guardan en las columnas shipping_* del pedido. */
+  shipping_distance: ShippingDistanceSnapshot | null;
+  /** Punto de WhatsApp de la dirección cotizada (null si Google la ubicó). */
+  shipping_point: GeoPoint | null;
+}
+
+export interface ShippingDistanceSnapshot {
+  distance_km: number;
+  price_per_km: number;
+  free_shipping_from: number | null;
 }
 
 export interface CreateOrderChannelOptions {
@@ -496,9 +512,11 @@ export async function createOrder(
         shipping_address_id, shipping_carrier_id,
         shipping_street, shipping_street_number, shipping_floor, shipping_apartment,
         shipping_city, shipping_province, shipping_postcode,
-        carrier_name, payment_method, customer_notes, sales_channel, client_reference
+        carrier_name, payment_method, customer_notes, sales_channel, client_reference,
+        shipping_distance_km, shipping_price_per_km, shipping_free_from,
+        shipping_latitude, shipping_longitude
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
       RETURNING *`,
       [
         orderNumber,
@@ -520,7 +538,12 @@ export async function createOrder(
         data.payment_method,
         data.notes || null,
         channel,
-        options.clientReference ?? null
+        options.clientReference ?? null,
+        snapshot.shipping_distance?.distance_km ?? null,
+        snapshot.shipping_distance?.price_per_km ?? null,
+        snapshot.shipping_distance?.free_shipping_from ?? null,
+        snapshot.shipping_point?.latitude ?? null,
+        snapshot.shipping_point?.longitude ?? null
       ]
     );
 
@@ -599,6 +622,7 @@ export async function createAdminOrder(
     shipping_city: string;
     shipping_province: string;
     shipping_postcode: string;
+    shipping_point: GeoPoint | null;
     subtotal: number;
     total: number;
   }
@@ -612,9 +636,10 @@ export async function createAdminOrder(
         shipping_address_id,
         shipping_street, shipping_street_number, shipping_floor, shipping_apartment,
         shipping_city, shipping_province, shipping_postcode,
-        payment_method, customer_notes, sales_channel
+        payment_method, customer_notes, sales_channel,
+        shipping_latitude, shipping_longitude
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'admin')
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'admin', $17, $18)
       RETURNING *`,
       [
         orderNumber,
@@ -632,7 +657,9 @@ export async function createAdminOrder(
         data.shipping_province,
         data.shipping_postcode,
         data.payment_method ?? 'manual',
-        data.notes ?? null
+        data.notes ?? null,
+        data.shipping_point?.latitude ?? null,
+        data.shipping_point?.longitude ?? null
       ]
     );
 
@@ -921,8 +948,14 @@ interface UpdateAdminOrderData {
   shipping_province: string;
   shipping_postcode: string;
   shipping_address_id: string | null;
+  /** Punto de la dirección de entrega del pedido tras la edición (null = sin punto). */
+  shipping_point: GeoPoint | null;
   /** null = se mantiene el costo de envío actual de la orden */
   shipping_cost: number | null;
+  /** Solo con recotización: carrier del canal y distancia cotizada (sobrescriben los del pedido). */
+  shipping_carrier_id?: string;
+  shipping_distance?: ShippingDistanceSnapshot | null;
+  carrier_name?: string;
   /** Detalle para order_status_history */
   history_note: string;
 }
@@ -1024,14 +1057,31 @@ export async function updateAdminOrder(
     const shippingCost = data.shipping_cost ?? Number(order.shipping_cost);
     const total = Math.round((subtotal + shippingCost) * 100) / 100;
 
+    // Recotización: sobrescribe carrier y distancia; sin ella se conservan los del pedido
+    const requote = data.shipping_distance !== undefined;
+    const carrierId = data.shipping_carrier_id ?? order.shipping_carrier_id;
+    const distanceKm = requote
+      ? (data.shipping_distance?.distance_km ?? null)
+      : order.shipping_distance_km;
+    const pricePerKm = requote
+      ? (data.shipping_distance?.price_per_km ?? null)
+      : order.shipping_price_per_km;
+    const freeFrom = requote
+      ? (data.shipping_distance?.free_shipping_from ?? null)
+      : order.shipping_free_from;
+
     // Update the order record
     const updatedResult = await client.query<Order>(
       `UPDATE orders
        SET subtotal = $1, shipping_cost = $2, total = $3,
+           shipping_carrier_id = $13, shipping_distance_km = $14,
+           shipping_price_per_km = $15, shipping_free_from = $16,
+           carrier_name = $17,
            shipping_address_id = $4,
            shipping_street = $5, shipping_street_number = $6,
            shipping_floor = $7, shipping_apartment = $8,
            shipping_city = $9, shipping_province = $10, shipping_postcode = $11,
+           shipping_latitude = $18, shipping_longitude = $19,
            updated_at = NOW()
        WHERE id = $12
        RETURNING *`,
@@ -1047,7 +1097,14 @@ export async function updateAdminOrder(
         data.shipping_city,
         data.shipping_province,
         data.shipping_postcode,
-        orderId
+        orderId,
+        carrierId,
+        distanceKm,
+        pricePerKm,
+        freeFrom,
+        data.carrier_name ?? order.carrier_name,
+        data.shipping_point?.latitude ?? null,
+        data.shipping_point?.longitude ?? null
       ]
     );
 

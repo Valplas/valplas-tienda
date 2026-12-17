@@ -31,6 +31,7 @@ export interface StoreInfo {
   contact_phone: string | null;
   contact_email: string | null;
   additional_info: string | null;
+  shipping_policy: string | null;
   updated_at: Date;
 }
 
@@ -61,6 +62,7 @@ function toStoreInfo(row: settingsRepository.StoreInfoRow): StoreInfo {
     contact_phone: row.contact_phone,
     contact_email: row.contact_email,
     additional_info: row.additional_info,
+    shipping_policy: row.shipping_policy,
     updated_at: row.updated_at
   };
 }
@@ -89,14 +91,20 @@ export interface PublicStoreSettings {
   logoUrl: string | null;
   logoWidth: number | null;
   logoHeight: number | null;
+  /** Teléfono de contacto del negocio (el checkout ofrece ayuda por WhatsApp). */
+  contactPhone: string | null;
 }
 
 export async function getPublicSettings(): Promise<PublicStoreSettings> {
-  const { logo } = await settingsRepository.getStoreSettings();
+  const [{ logo }, storeInfo] = await Promise.all([
+    settingsRepository.getStoreSettings(),
+    getStoreInfo()
+  ]);
   return {
     logoUrl: logo?.url ?? null,
     logoWidth: logo?.width ?? null,
-    logoHeight: logo?.height ?? null
+    logoHeight: logo?.height ?? null,
+    contactPhone: storeInfo.contact_phone
   };
 }
 

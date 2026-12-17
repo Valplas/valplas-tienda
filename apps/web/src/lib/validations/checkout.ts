@@ -50,10 +50,7 @@ export const addressSchema = z.object({
     .string()
     .min(4, 'Código postal de 4 a 8 dígitos')
     .max(8, 'Código postal de 4 a 8 dígitos')
-    .regex(/^\d{4,8}$/, 'Solo números'),
-  latitude: z.number().optional(),
-  longitude: z.number().optional(),
-  placeId: z.string().optional()
+    .regex(/^\d{4,8}$/, 'Solo números')
 });
 
 export type AddressFormData = z.infer<typeof addressSchema>;
@@ -106,30 +103,3 @@ export const orderStatusUpdateSchema = z.object({
 });
 
 export type OrderStatusUpdateFormData = z.infer<typeof orderStatusUpdateSchema>;
-
-/**
- * Shipping Zone Schema (Admin)
- */
-export const shippingZoneSchema = z.object({
-  name: z.string().min(2, 'Mínimo 2 caracteres'),
-  province: z.string().min(2, 'Provincia requerida'),
-  postcodes: z.array(z.string()).min(1, 'Al menos un rango de CP requerido'),
-  excludedPostcodes: z.array(z.string()).optional(),
-  isActive: z.boolean().default(true)
-});
-
-export type ShippingZoneFormData = z.infer<typeof shippingZoneSchema>;
-
-/**
- * Shipping Rate Schema (Admin)
- */
-export const shippingRateSchema = z.object({
-  zoneId: z.string().min(1, 'Zona requerida'),
-  carrierName: z.string().min(1, 'Nombre del carrier requerido'),
-  minAmount: z.number().min(0, 'Monto mínimo inválido'),
-  cost: z.number().min(0, 'Costo inválido'),
-  estimatedDays: z.number().min(1, 'Días estimados inválido'),
-  isActive: z.boolean().default(true)
-});
-
-export type ShippingRateFormData = z.infer<typeof shippingRateSchema>;

@@ -50,7 +50,8 @@ import {
 } from '@/services';
 import { Address } from '@/types';
 import { addressSchema, AddressFormData } from '@/lib/validations/checkout';
-import { MapPin, Plus, Edit, Trash2, Star } from 'lucide-react';
+import { getAddressLocationWarning } from '@/lib/formatters';
+import { MapPin, Plus, Edit, Trash2, Star, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
 const ARGENTINA_PROVINCES = [
@@ -232,7 +233,7 @@ export default function AddressesPage() {
                       </Badge>
                     )}
                     {address.isDeliverable === false && (
-                      <Badge variant="warning">Sin envíos a esta zona</Badge>
+                      <Badge variant="warning">Sin envíos a esta dirección</Badge>
                     )}
                   </div>
                 </div>
@@ -254,6 +255,13 @@ export default function AddressesPage() {
                   </p>
                   <p className="text-muted-foreground">CP: {address.postcode}</p>
                 </div>
+
+                {getAddressLocationWarning(address) && (
+                  <p className="flex items-start gap-2 text-sm text-amber-700">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    {getAddressLocationWarning(address)}
+                  </p>
+                )}
 
                 <div className="flex flex-wrap gap-2">
                   {!address.isDefault && (
@@ -313,10 +321,7 @@ function AddressForm({ address, onSuccess, onCancel }: AddressFormProps) {
       apartment: address?.apartment || '',
       city: address?.city || '',
       province: address?.province || '',
-      postcode: address?.postcode || '',
-      latitude: address?.latitude,
-      longitude: address?.longitude,
-      placeId: address?.placeId
+      postcode: address?.postcode || ''
     }
   });
 
@@ -342,7 +347,7 @@ function AddressForm({ address, onSuccess, onCancel }: AddressFormProps) {
         : 'Dirección agregada correctamente';
       if (saved.isDeliverable === false) {
         toast.warning(title, {
-          description: `Por el momento no realizamos entregas al código postal ${saved.postcode}.`
+          description: getAddressLocationWarning(saved) ?? undefined
         });
       } else {
         toast.success(title);

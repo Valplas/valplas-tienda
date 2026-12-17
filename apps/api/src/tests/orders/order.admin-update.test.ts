@@ -2,18 +2,18 @@
 //
 // Edición admin de un pedido "En proceso" contra la DB real: cambio de
 // dirección de entrega (bloqueado si el carrier es externo), costo de envío
-// mantenido o recotizado y total = subtotal + envío. Datos propios por test:
-// usuario @vitest.local, carrier + zonas vitest-*. La zona 1 cubre el CP A
-// ($1500) y la zona 2 el CP B ($2500); el CP C no tiene tarifa del carrier.
+// mantenido o recotizado por distancia y total = subtotal + envío. Datos propios por test:
+// usuario @vitest.local, carrier vitest-*. Distancia (fake de Google): la dirección A está a 1 km
+// ($1500 a $1500/km); para recotizar a la dirección B se cambia el fake a 2 km ($3000).
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { googleMapsFake } from '../fakes/google-maps.fake.js';
 import * as orderDomain from '../../modules/orders/order.domain.js';
 import {
   createTestUser,
   createTestAddress,
   createTestShipping,
-  getTestProduct,
-  uniqueSuffix
+  getTestProduct
 } from '../helpers.js';
 import { query } from '../../infrastructure/database/client.js';
 
@@ -21,7 +21,7 @@ const CP_A = '1043';
 const CP_B = '7600';
 const CP_C = '9410';
 const PRICE_A = 1500;
-const PRICE_B = 2500;
+const PRICE_B = 3000;
 
 describe('updateAdminOrder', () => {
   let userId: string;
@@ -41,24 +41,7 @@ describe('updateAdminOrder', () => {
     addressB = (await createTestAddress(userId, CP_B)).id;
     addressC = (await createTestAddress(userId, CP_C)).id;
 
-    const shipping = await createTestShipping(PRICE_A);
-    carrierId = shipping.carrierId;
-    await query('UPDATE shipping_zones SET excluded_postcodes = $1 WHERE id = $2', [
-      JSON.stringify([CP_B, CP_C]),
-      shipping.zoneId
-    ]);
-    const zone2 = await query<{ id: string }>(
-      `INSERT INTO shipping_zones (name, provinces, excluded_postcodes, is_active)
-       VALUES ($1, '[]', $2, true) RETURNING id`,
-      [`vitest-zone-${uniqueSuffix()}`, JSON.stringify([CP_A, CP_C])]
-    );
-    await query(
-      `INSERT INTO shipping_rates (
-        zone_id, carrier_id, min_amount, max_amount, price,
-        estimated_days_min, estimated_days_max, is_active
-      ) VALUES ($1, $2, 0, NULL, $3, 1, 3, true)`,
-      [zone2.rows[0].id, carrierId, PRICE_B]
-    );
+    carrierId = (await createTestShipping(PRICE_A)).carrierId;
 
     productId = (await getTestProduct(10)).id;
     const priceList = await query<{ id: string }>(
@@ -104,6 +87,7 @@ describe('updateAdminOrder', () => {
   });
 
   it('recalculate cotiza el carrier para la nueva dirección', async () => {
+    googleMapsFake.setDistance(2000);
     const updated = await orderDomain.updateAdminOrder(
       orderId,
       { shipping_address_id: addressB, items: items(), shipping_cost_mode: 'recalculate' },
@@ -112,7 +96,7 @@ describe('updateAdminOrder', () => {
 
     expect(updated.shipping_cost).toBeCloseTo(PRICE_B, 2);
     expect(updated.total).toBeCloseTo(updated.subtotal + PRICE_B, 2);
-    expect(await lastHistoryNote()).toMatch(/diferencia a cobrar al cliente: \$1\.000,00/);
+    expect(await lastHistoryNote()).toMatch(/diferencia a cobrar al cliente: \$1\.500,00/);
   });
 
   it('recalculate sin cambio de dirección → 400 SHIPPING_COST_NOT_RECALCULABLE', async () => {
@@ -125,7 +109,8 @@ describe('updateAdminOrder', () => {
     ).rejects.toMatchObject({ code: 'SHIPPING_COST_NOT_RECALCULABLE', statusCode: 400 });
   });
 
-  it('recalculate a un CP sin tarifa del carrier → 400', async () => {
+  it('recalculate a una dirección que no se puede ubicar → 400 ADDRESS_NOT_LOCATED', async () => {
+    googleMapsFake.setGeocode({ status: 'not_found' });
     const error = await orderDomain
       .updateAdminOrder(
         orderId,
@@ -135,13 +120,10 @@ describe('updateAdminOrder', () => {
       .catch((e) => e);
 
     expect(error.statusCode).toBe(400);
-    // Depende de las zonas reales de la DB: sin cobertura o con cobertura sin tarifa del carrier
-    expect(['SHIPPING_RATE_NOT_FOUND', 'POSTCODE_NOT_COVERED', 'NO_SHIPPING_ZONES']).toContain(
-      error.code
-    );
+    expect(error.code).toBe('ADDRESS_NOT_LOCATED');
   });
 
-  it('permite una dirección sin tarifa/cobertura si se mantiene el costo', async () => {
+  it('permite una dirección sin ubicar si se mantiene el costo', async () => {
     const updated = await orderDomain.updateAdminOrder(
       orderId,
       { shipping_address_id: addressC, items: items() },
@@ -206,6 +188,123 @@ describe('updateAdminOrder', () => {
           userId
         )
       ).rejects.toMatchObject({ code: 'SHIPPING_ADDRESS_LOCKED' });
+    });
+  });
+
+  describe('punto de entrega', () => {
+    const pin = (id: string) =>
+      query(
+        `UPDATE user_addresses
+         SET geocode_status = 'pinned', latitude = -34.6037, longitude = -58.3816, place_id = NULL
+         WHERE id = $1`,
+        [id]
+      );
+
+    it('changing to a pinned address copies the point', async () => {
+      await pin(addressB);
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.6037);
+      expect(updated.shipping_longitude).toBe(-58.3816);
+    });
+
+    it('changing from a pinned to a located address clears the point', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      const before = await query<{ shipping_latitude: number | null }>(
+        'SELECT shipping_latitude FROM orders WHERE id = $1',
+        [orderId]
+      );
+      expect(before.rows[0].shipping_latitude).not.toBeNull();
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressC, items: items() },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBeNull();
+      expect(updated.shipping_longitude).toBeNull();
+    });
+
+    it('recalculate to a pinned address also copies the point', async () => {
+      await pin(addressB);
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items(), shipping_cost_mode: 'recalculate' },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.6037);
+      expect(updated.shipping_longitude).toBe(-58.3816);
+    });
+
+    it('re-pinned address with same id and text counts as an address change', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+      await query('UPDATE user_addresses SET latitude = -34.7, longitude = -58.5 WHERE id = $1', [
+        addressB
+      ]);
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items(), shipping_cost_mode: 'recalculate' },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.7);
+      expect(updated.shipping_longitude).toBe(-58.5);
+      expect(await lastHistoryNote()).toMatch(/Punto de entrega actualizado/);
+    });
+
+    it('unchanged pin with same address is not an address change', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      await expect(
+        orderDomain.updateAdminOrder(
+          orderId,
+          { shipping_address_id: addressB, items: items(), shipping_cost_mode: 'recalculate' },
+          userId
+        )
+      ).rejects.toMatchObject({ code: 'SHIPPING_COST_NOT_RECALCULABLE' });
+    });
+
+    it('editing items only keeps the point', async () => {
+      await pin(addressB);
+      await orderDomain.updateAdminOrder(
+        orderId,
+        { shipping_address_id: addressB, items: items() },
+        userId
+      );
+
+      const updated = await orderDomain.updateAdminOrder(
+        orderId,
+        { items: [{ product_id: productId, price_list_id: priceListId, quantity: 2 }] },
+        userId
+      );
+
+      expect(updated.shipping_latitude).toBe(-34.6037);
+      expect(updated.shipping_longitude).toBe(-58.3816);
     });
   });
 });

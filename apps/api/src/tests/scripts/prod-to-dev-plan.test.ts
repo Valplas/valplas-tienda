@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildCopyPlan,
+  ENSURE_CHANNEL_ROWS_SQL,
+  needsChannelRows,
   CATALOG_TABLES,
   dbIdentity,
   ORDER_TABLES,
@@ -256,5 +258,24 @@ describe('dbIdentity', () => {
     const id = dbIdentity('postgres://postgres.ref1:supersecret@host.example.com:5432/postgres');
 
     expect(JSON.stringify(id)).not.toContain('supersecret');
+  });
+});
+
+describe('canales de envío tras la copia completa', () => {
+  const withTable = schema(table('shipping_channel_settings', ['id', 'channel']));
+
+  it('se garantizan en copia completa si la tabla existe en dev', () => {
+    expect(needsChannelRows(undefined, withTable)).toBe(true);
+    expect(needsChannelRows(undefined, schema())).toBe(false);
+  });
+
+  it('no se tocan en copias parciales', () => {
+    expect(needsChannelRows(CATALOG_TABLES, withTable)).toBe(false);
+    expect(needsChannelRows(ORDER_TABLES, withTable)).toBe(false);
+  });
+
+  it('el SQL es idempotente e inserta ambos canales inactivos', () => {
+    expect(ENSURE_CHANNEL_ROWS_SQL).toContain('ON CONFLICT (channel) DO NOTHING');
+    expect(ENSURE_CHANNEL_ROWS_SQL).toContain("('web', false), ('bot', false)");
   });
 });

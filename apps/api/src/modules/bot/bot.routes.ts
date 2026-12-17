@@ -19,6 +19,8 @@ import {
   createBotOrderSchema,
   createCustomerAddressSchema,
   customerIdParamsSchema,
+  addressLocationParamsSchema,
+  setAddressLocationSchema,
   findOrCreateCustomerSchema,
   orderActionSchema,
   orderCustomerQuerySchema,
@@ -77,7 +79,7 @@ router.get('/catalog/categories', botController.listCategories);
  *       - botApiKey: []
  *     responses:
  *       200:
- *         description: "{ businessHours, deliveryDays, deliveryZones, minimumOrder, freeShippingFrom, paymentMethods, transferDetails: { alias, cbu, holder, bank } | null, pickupAddress, priceListUrl, contactPhone, contactEmail, additionalInfo, updatedAt } — campo sin dato = null"
+ *         description: "{ businessHours, deliveryDays, deliveryZones, minimumOrder, freeShippingFrom, paymentMethods, transferDetails: { alias, cbu, holder, bank } | null, pickupAddress, priceListUrl, contactPhone, contactEmail, additionalInfo, shippingPolicy (texto libre que el bot cuenta sobre cómo se cobra el envío), updatedAt } — campo sin dato = null"
  *       401:
  *         description: INVALID_API_KEY
  */
@@ -219,7 +221,7 @@ router.post(
  * @swagger
  * /api/bot/customers/{id}/addresses:
  *   get:
- *     summary: Direcciones activas del cliente (con isDeliverable)
+ *     summary: Direcciones activas del cliente (con isDeliverable y distanceKm)
  *     tags: [Bot]
  *     security:
  *       - botApiKey: []
@@ -229,7 +231,7 @@ router.post(
  *       - { in: query, name: limit, schema: { type: integer, default: 10, maximum: 50 } }
  *     responses:
  *       200:
- *         description: Lista paginada de direcciones
+ *         description: Lista paginada de direcciones, cada una con geocodeStatus (pending | located | not_found | pinned), isDeliverable (false solo si no se pudo ubicar o la distancia cacheada supera el máximo) y distanceKm (null si no se calculó)
  *       404:
  *         description: CUSTOMER_NOT_FOUND
  *   post:
@@ -259,7 +261,7 @@ router.post(
  *               is_default: { type: boolean }
  *     responses:
  *       201:
- *         description: "{ address } (isDeliverable = alguna zona cubre el CP)"
+ *         description: "{ address } con isDeliverable (false solo si la dirección no se pudo ubicar o su distancia cacheada supera el máximo del canal; true si todavía no se calculó) y distanceKm (null si no se calculó)"
  */
 router.get(
   '/customers/:id/addresses',
@@ -272,6 +274,48 @@ router.post(
   validateParams(customerIdParamsSchema),
   validateBody(createCustomerAddressSchema),
   botController.addCustomerAddress
+);
+
+/**
+ * @swagger
+ * /api/bot/customers/{id}/addresses/{addressId}/location:
+ *   put:
+ *     summary: Fijar la ubicación (pin de WhatsApp) de una dirección que no pudimos ubicar
+ *     description: |
+ *       Para direcciones con geocodeStatus "not_found". El pedido se entrega en ese punto. También
+ *       sirve para corregir un punto ya fijado (geocodeStatus "pinned"). Editar calle, número,
+ *       ciudad, provincia o código postal de la dirección descarta el punto.
+ *     tags: [Bot]
+ *     security:
+ *       - botApiKey: []
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *       - { in: path, name: addressId, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [latitude, longitude]
+ *             properties:
+ *               latitude: { type: number, example: -34.6037, description: "Entre -55.2 y -21.7" }
+ *               longitude: { type: number, example: -58.3816, description: "Entre -73.6 y -53.5" }
+ *     responses:
+ *       200:
+ *         description: "{ address } con geocodeStatus \"pinned\" e isDeliverable (distanceKm es null hasta el próximo quote)"
+ *       400:
+ *         description: INVALID_LOCATION (fuera de Argentina) | LOCATION_NOT_NEEDED (la dirección ya está ubicada, o está pending: cotizá primero; no relayar el mensaje al cliente) | INVALID_SHIPPING_ADDRESS (no existe, es de otro cliente o está inactiva) | VALIDATION_ERROR (coordenadas que no son números)
+ *       403:
+ *         description: CUSTOMER_INACTIVE
+ *       404:
+ *         description: CUSTOMER_NOT_FOUND
+ */
+router.put(
+  '/customers/:id/addresses/:addressId/location',
+  validateParams(addressLocationParamsSchema),
+  validateBody(setAddressLocationSchema),
+  botController.setCustomerAddressLocation
 );
 
 /**
@@ -315,7 +359,7 @@ router.get(
  *             properties:
  *               customer_id: { type: string, format: uuid }
  *               shipping_address_id: { type: string, format: uuid, description: Requiere customer_id }
- *               postcode: { type: string, description: Alternativa a shipping_address_id }
+ *               postcode: { type: string, description: "Sin shipping_address_id no alcanza para calcular: shipping.error = ADDRESS_REQUIRED" }
  *               items:
  *                 type: array
  *                 items:
@@ -335,6 +379,11 @@ router.get(
  *       200:
  *         description: |
  *           { items, requested, problems, subtotal, orderable, shipping: { postcode, options, error } | null }.
+ *           El envío es por distancia (canal bot) y solo se calcula con shipping_address_id:
+ *           options = 0 o 1 { carrierId, carrierName, pricingMode: per_km, pricePerKm, distanceKm,
+ *           freeShippingFrom (monto desde el que es gratis, null si no aplica), price, estimatedDays
+ *           ("1-3" | "2" | null), total }. error = { code, message } con SHIPPING_NOT_CONFIGURED,
+ *           ADDRESS_NOT_FOUND (no se pudo ubicar la dirección; /orders responde lo mismo como ADDRESS_NOT_LOCATED), OUT_OF_RANGE, SHIPPING_UNAVAILABLE o ADDRESS_REQUIRED (solo postcode, options vacío). estimatedDays es "1-3", "2" o null.
  *           items = líneas cotizadas planas (cada una con label y description de la presentación).
  *           requested = una entrada por ítem recibido, en orden: { productId, units, subtotal,
  *           breakdown: [líneas] }. Si dos ítems units comparten producto, el primero lleva el
@@ -383,7 +432,7 @@ router.post('/quote', validateBody(quoteSchema), botController.quote);
  *       200:
  *         description: 'Reintento con la misma idempotency_key: { order, paymentUrl, created: false }'
  *       400:
- *         description: INVALID_SHIPPING_ADDRESS | INVALID_CARRIER | PRODUCT_NOT_FOUND | PRODUCT_UNAVAILABLE | PRICE_TIER_NOT_FOUND | POSTCODE_NOT_COVERED
+ *         description: INVALID_SHIPPING_ADDRESS | INVALID_CARRIER | PRODUCT_NOT_FOUND | PRODUCT_UNAVAILABLE | PRICE_TIER_NOT_FOUND | SHIPPING_NOT_CONFIGURED | OUT_OF_RANGE | ADDRESS_NOT_LOCATED (la dirección no se pudo ubicar) | SHIPPING_UNAVAILABLE (Google no responde: reintentar). INVALID_CARRIER = shipping_carrier_id no es el transportista que devolvió /quote para el canal bot
  *       409:
  *         description: INSUFFICIENT_STOCK | IDEMPOTENCY_KEY_CONFLICT | UNITS_PLAN_MISMATCH (modo units, las presentaciones cambiaron - volver a cotizar)
  *       422:

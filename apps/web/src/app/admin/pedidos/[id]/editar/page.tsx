@@ -45,8 +45,9 @@ import { getAdminUserAddresses } from '@/lib/services/addresses.service';
 import { getAdminProducts } from '@/lib/services/products.service';
 import { getPriceLists, calculatePrice } from '@/lib/services/price-lists.service';
 import { getAdminOrderById, adminUpdateOrder } from '@/lib/services/orders.service';
-import { quoteShipping } from '@/lib/services/shipping.service';
+import { quoteShippingForAddress, type ShippingChannel } from '@/lib/services/shipping.service';
 import { AdminAddressForm } from '@/components/admin/admin-address-form';
+import { getAddressLocationWarning, googleMapsPointUrl } from '@/lib/formatters';
 import { formatCurrency } from '@/lib/utils';
 import type { Address } from '@/lib/services/addresses.service';
 import type { OrderShippingAddress, ShippingCostMode } from '@/lib/services/orders.service';
@@ -77,6 +78,9 @@ interface OrderShipping {
   carrierName: string | null;
   carrierIsExternal: boolean;
   cost: number;
+  /** Punto de entrega del pedido (ubicación enviada por WhatsApp) */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 /** null = form cerrado, 'new' = alta, Address = edición */
@@ -99,9 +103,22 @@ const ADDRESS_FIELDS = [
 ] as const;
 
 /** Misma dirección que el snapshot del pedido (mismo id y mismos datos) */
-function isOrderAddress(address: Address, orderAddress: OrderShippingAddress | null): boolean {
+function isOrderAddress(
+  address: Address,
+  orderAddress: OrderShippingAddress | null,
+  orderPoint: { latitude: number | null; longitude: number | null }
+): boolean {
   if (!orderAddress || address.id !== orderAddress.id) return false;
-  return ADDRESS_FIELDS.every((field) => (address[field] ?? '') === (orderAddress[field] ?? ''));
+  if (!ADDRESS_FIELDS.every((field) => (address[field] ?? '') === (orderAddress[field] ?? ''))) {
+    return false;
+  }
+  // Un punto corregido (o nuevo) cuenta como cambio de dirección
+  const orderHasPoint = orderPoint.latitude != null && orderPoint.longitude != null;
+  if (address.geocodeStatus !== 'pinned' && !orderHasPoint) return true;
+  return (
+    (address.latitude ?? null) === orderPoint.latitude &&
+    (address.longitude ?? null) === orderPoint.longitude
+  );
 }
 
 function formatAddressLine(a: {
@@ -133,12 +150,16 @@ export default function EditarPedidoPage({
   const [isLoadingOrder, setIsLoadingOrder] = useState(true);
   const [orderNumber, setOrderNumber] = useState('');
   const [orderUserId, setOrderUserId] = useState('');
+  // Canal de la cotización: pedidos de WhatsApp usan el canal bot, el resto web
+  const [shippingChannel, setShippingChannel] = useState<ShippingChannel>('web');
   const [orderShipping, setOrderShipping] = useState<OrderShipping>({
     address: null,
     carrierId: null,
     carrierName: null,
     carrierIsExternal: false,
-    cost: 0
+    cost: 0,
+    latitude: null,
+    longitude: null
   });
 
   // Address
@@ -191,12 +212,15 @@ export default function EditarPedidoPage({
 
         setOrderNumber(order.orderNumber);
         setOrderUserId(order.userId);
+        setShippingChannel(order.salesChannel === 'whatsapp' ? 'bot' : 'web');
         setOrderShipping({
           address: order.shippingAddress ?? null,
           carrierId: order.shippingCarrierId ?? null,
           carrierName: order.carrierName ?? null,
           carrierIsExternal: order.shippingCarrierIsExternal ?? false,
-          cost: Number(order.shippingCost ?? 0)
+          cost: Number(order.shippingCost ?? 0),
+          latitude: order.shippingLatitude ?? null,
+          longitude: order.shippingLongitude ?? null
         });
 
         if (priceListsRes.success && priceListsRes.data) {
@@ -400,35 +424,35 @@ export default function EditarPedidoPage({
   const addressChanged =
     !addressLocked &&
     selectedAddress !== undefined &&
-    !isOrderAddress(selectedAddress, orderShipping.address);
-  // El costo depende de la zona (CP): solo se recotiza si cambia el CP de un pedido con carrier
-  const quoteCarrierId =
-    addressChanged &&
-    orderShipping.carrierId &&
-    selectedAddress?.postcode !== orderShipping.address?.postcode
-      ? orderShipping.carrierId
-      : null;
-  const quotePostcode = quoteCarrierId ? selectedAddress?.postcode : undefined;
+    !isOrderAddress(selectedAddress, orderShipping.address, orderShipping);
+  // El costo depende de la distancia: se recotiza cuando cambia la dirección del pedido
+  const quoteAddressId = addressChanged ? selectedAddress?.id : undefined;
 
   useEffect(() => {
     setShippingCostMode(null);
-    if (!quoteCarrierId || !quotePostcode) {
+    if (!quoteAddressId) {
       setShippingQuote({ status: 'idle' });
       return;
     }
     let cancelled = false;
     setShippingQuote({ status: 'loading' });
     const timer = setTimeout(() => {
-      quoteShipping({ postalCode: quotePostcode, cartTotal: subtotal })
+      quoteShippingForAddress({
+        addressId: quoteAddressId,
+        cartTotal: subtotal,
+        channel: shippingChannel
+      })
         .then((res) => {
           if (cancelled) return;
-          const quote = res.data?.find((q) => q.carrierId === quoteCarrierId);
+          const quote = res.options[0];
           setShippingQuote(
-            quote
+            quote && !res.error
               ? { status: 'ok', cost: quote.price }
               : {
                   status: 'unavailable',
-                  message: 'El transportista del pedido no tiene tarifa para la nueva dirección.'
+                  message:
+                    res.error?.message ??
+                    'No pudimos calcular el envío. Probá de nuevo en unos minutos.'
                 }
           );
         })
@@ -444,7 +468,7 @@ export default function EditarPedidoPage({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [quoteCarrierId, quotePostcode, subtotal]);
+  }, [quoteAddressId, shippingChannel, subtotal]);
 
   const quotedCost = shippingQuote.status === 'ok' ? shippingQuote.cost : null;
   const costDiffers = quotedCost !== null && quotedCost !== orderShipping.cost;
@@ -591,7 +615,7 @@ export default function EditarPedidoPage({
                           {addr.street} {addr.streetNumber}
                           {addr.floor ? `, Piso ${addr.floor}` : ''}
                           {addr.apartment ? ` ${addr.apartment}` : ''} — {addr.city} (
-                          {addr.postcode}){addr.isDeliverable === false ? ' · sin cobertura' : ''}
+                          {addr.postcode}){addr.isDeliverable === false ? ' · sin envío' : ''}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -606,15 +630,29 @@ export default function EditarPedidoPage({
                       Actual: {formatAddressLine(orderShipping.address)}
                     </p>
                   )}
+                  {orderShipping.latitude != null && orderShipping.longitude != null && (
+                    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      <span>Ubicación enviada por WhatsApp</span>
+                      <a
+                        href={googleMapsPointUrl(orderShipping.latitude, orderShipping.longitude)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-primary hover:underline"
+                      >
+                        <MapPin className="h-3 w-3" />
+                        Ver en Google Maps
+                      </a>
+                    </p>
+                  )}
                 </div>
               )}
 
-              {selectedAddress?.isDeliverable === false && (
+              {selectedAddress && getAddressLocationWarning(selectedAddress) && (
                 <Alert variant="warning">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertDescription>
-                    Ninguna zona de envío cubre el código postal {selectedAddress.postcode}. Podés
-                    guardar el pedido igual si la entrega la coordinás por tu cuenta.
+                    {getAddressLocationWarning(selectedAddress)}. Podés guardar el pedido igual si
+                    la entrega la coordinás por tu cuenta.
                   </AlertDescription>
                 </Alert>
               )}
@@ -658,7 +696,7 @@ export default function EditarPedidoPage({
       </Card>
 
       {/* Shipping cost when the address changes */}
-      {quoteCarrierId && (
+      {quoteAddressId && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

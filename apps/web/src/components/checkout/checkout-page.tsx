@@ -22,7 +22,11 @@ import { ShippingOption } from '@/types';
 
 const STEPS = ['Dirección', 'Envío', 'Pago'];
 
-export function CheckoutPage() {
+interface CheckoutPageProps {
+  contactPhone?: string | null;
+}
+
+export function CheckoutPage({ contactPhone }: CheckoutPageProps) {
   const router = useRouter();
   const { items, itemCount, subtotal } = useCartStore();
   const { isAuthenticated, isLoading: authLoading, user } = useAuthStore();
@@ -135,8 +139,9 @@ export function CheckoutPage() {
 
         {currentStep === 2 && shippingAddress && (
           <ShippingStep
-            postcode={shippingAddress.postcode}
+            addressId={shippingAddress.id}
             cartTotal={subtotal}
+            contactPhone={contactPhone}
             onNext={handleShippingNext}
             onBack={handleBack}
           />

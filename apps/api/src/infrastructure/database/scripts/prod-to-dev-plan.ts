@@ -165,3 +165,17 @@ export function dbIdentity(url: string): DbIdentity {
 
   return { key: `${host}:${port}/${database} ${user}`, ref, host };
 }
+
+/**
+ * Tras una copia COMPLETA, shipping_channel_settings queda con lo que tenga prod (nada, si prod
+ * no corrió la migración 062). Este SQL recrea las filas web/bot faltantes inactivas; no pisa
+ * las que ya llegaron. Las copias parciales (--catalog/--orders) no tocan esa tabla.
+ */
+export const ENSURE_CHANNEL_ROWS_SQL = `
+  INSERT INTO shipping_channel_settings (channel, is_active)
+  VALUES ('web', false), ('bot', false)
+  ON CONFLICT (channel) DO NOTHING`;
+
+export function needsChannelRows(only: ReadonlySet<string> | undefined, target: SchemaSnapshot) {
+  return !only && target.has('shipping_channel_settings');
+}

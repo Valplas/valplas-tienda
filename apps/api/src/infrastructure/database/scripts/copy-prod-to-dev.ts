@@ -41,6 +41,8 @@ import dotenv from 'dotenv';
 import pg from 'pg';
 import {
   buildCopyPlan,
+  ENSURE_CHANNEL_ROWS_SQL,
+  needsChannelRows,
   CATALOG_TABLES,
   dbIdentity,
   ORDER_TABLES,
@@ -366,6 +368,14 @@ async function main(): Promise<void> {
         );
       }
       console.log(`  ✓ order_number_counters: mayor entre dev y prod (${rows.length} años)`);
+    }
+
+    // Copia completa desde una prod sin filas de envío por canal: dejarlas inactivas, sin 500
+    if (needsChannelRows(ONLY, targetSchema)) {
+      await target.query(ENSURE_CHANNEL_ROWS_SQL);
+      console.log(
+        '  ✓ shipping_channel_settings: filas web/bot garantizadas (inactivas si faltaban)'
+      );
     }
 
     // Con replica no corrió el trigger que sube la versión: subirla a mano para que el bot

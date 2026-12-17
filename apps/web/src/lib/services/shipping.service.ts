@@ -1,61 +1,134 @@
 // apps/web/src/lib/services/shipping.service.ts
 
-import { get } from '../api';
-import type { ApiResponse } from '../api';
+import { get, post, put } from '../api';
 
-export interface ShippingZone {
-  id: string;
-  name: string;
-  description: string | null;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+// ─── Envío por km ─────────────────────────────────────────────────────────────
+// Respuestas en camelCase (middleware del backend); bodies en snake_case.
 
-export interface ShippingRate {
-  id: string;
-  zoneId: string;
-  carrierId: string;
+export type ShippingChannel = 'web' | 'bot';
+
+export interface FreeShippingBand {
+  maxKm: number;
   minAmount: number;
-  maxAmount: number | null;
-  baseCost: number;
-  freeShippingThreshold: number | null;
-  estimatedDaysMin: number;
-  estimatedDaysMax: number;
+}
+
+export interface DepotSettings {
+  address: string | null;
+  placeId: string | null;
+  /** true si la dirección ya se ubicó en el mapa */
+  located: boolean;
+}
+
+export interface ChannelShippingSettings {
+  channel: ShippingChannel;
   isActive: boolean;
+  carrierId: string | null;
+  carrierName: string | null;
+  pricePerKm: number | null;
+  maxDistanceKm: number | null;
+  freeShippingBands: FreeShippingBand[];
+  estimatedDaysMin: number | null;
+  estimatedDaysMax: number | null;
 }
 
-export interface ShippingQuoteRequest {
-  postalCode: string;
-  cartTotal: number;
+export interface ShippingSettings {
+  depot: DepotSettings;
+  channels: Record<ShippingChannel, ChannelShippingSettings>;
 }
 
-// El backend devuelve un array plano de cotizaciones (una por tarifa/carrier).
-export interface ShippingQuote {
+export interface ChannelShippingInput {
+  is_active: boolean;
+  carrier_id: string | null;
+  price_per_km: number | null;
+  max_distance_km: number | null;
+  free_shipping_bands: { max_km: number; min_amount: number }[];
+  estimated_days_min: number | null;
+  estimated_days_max: number | null;
+}
+
+export interface ShippingQuoteOption {
   carrierId: string;
   carrierName: string;
-  carrierLogo: string | null;
+  pricingMode: string;
+  pricePerKm: number | null;
+  distanceKm: number | null;
+  freeShippingFrom: number | null;
   price: number;
-  estimatedDays: string;
-  zoneName: string;
+  estimatedDaysMin: number | null;
+  estimatedDaysMax: number | null;
 }
 
-/**
- * Obtener todas las zonas de envío activas
- */
-export async function getShippingZones(): Promise<ApiResponse<ShippingZone[]>> {
-  return get<ShippingZone[]>('/shipping/zones');
+export interface ShippingQuoteError {
+  code: string;
+  message: string;
 }
 
-/**
- * Cotizar envío por código postal y monto
- */
-export async function quoteShipping(
-  request: ShippingQuoteRequest
-): Promise<ApiResponse<ShippingQuote[]>> {
-  const params = new URLSearchParams({
-    postcode: request.postalCode,
-    cart_total: String(request.cartTotal)
+export interface ShippingQuoteResult {
+  options: ShippingQuoteOption[];
+  error: ShippingQuoteError | null;
+}
+
+export interface ShippingSimulationResult {
+  option: ShippingQuoteOption | null;
+  error: ShippingQuoteError | null;
+}
+
+export async function getShippingSettings(): Promise<ShippingSettings> {
+  const res = await get<ShippingSettings>('/shipping/settings');
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al cargar la configuración de envíos');
+  }
+  return res.data;
+}
+
+export async function updateDepot(address: string): Promise<DepotSettings> {
+  const res = await put<DepotSettings>('/shipping/settings/depot', { address });
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al guardar el depósito');
+  }
+  return res.data;
+}
+
+export async function updateChannelShipping(
+  channel: ShippingChannel,
+  input: ChannelShippingInput
+): Promise<ChannelShippingSettings> {
+  const res = await put<ChannelShippingSettings>(`/shipping/settings/channels/${channel}`, input);
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al guardar la configuración del canal');
+  }
+  return res.data;
+}
+
+export async function simulateShipping(input: {
+  channel: ShippingChannel;
+  addressText: string;
+  subtotal: number;
+}): Promise<ShippingSimulationResult> {
+  const res = await post<ShippingSimulationResult>('/shipping/settings/simulate', {
+    channel: input.channel,
+    address_text: input.addressText,
+    subtotal: input.subtotal
   });
-  return get<ShippingQuote[]>(`/shipping/quote?${params.toString()}`);
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al simular el envío');
+  }
+  return res.data;
+}
+
+export async function quoteShippingForAddress(input: {
+  addressId: string;
+  cartTotal: number;
+  channel?: ShippingChannel;
+}): Promise<ShippingQuoteResult> {
+  const params = new URLSearchParams({
+    address_id: input.addressId,
+    cart_total: String(input.cartTotal)
+  });
+  if (input.channel) params.set('channel', input.channel);
+  const res = await get<ShippingQuoteResult>(`/shipping/quote?${params.toString()}`);
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al cotizar el envío');
+  }
+  return res.data;
 }

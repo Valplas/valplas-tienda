@@ -8,6 +8,7 @@ import type { MulterFile } from '../../shared/middleware/image-upload.middleware
 
 vi.mock('../../modules/settings/settings.repository.js', () => ({
   getStoreSettings: vi.fn(),
+  getStoreInfoRow: vi.fn(),
   updateLogo: vi.fn()
 }));
 
@@ -49,6 +50,18 @@ const PREVIOUS_LOGO = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(settingsRepository.getStoreSettings).mockResolvedValue({ logo: PREVIOUS_LOGO });
+  vi.mocked(settingsRepository.getStoreInfoRow).mockResolvedValue({
+    contact_phone: '+5491122334455'
+  } as Awaited<ReturnType<typeof settingsRepository.getStoreInfoRow>>);
+});
+
+describe('getPublicSettings', () => {
+  it('incluye el teléfono de contacto', async () => {
+    const result = await settingsService.getPublicSettings();
+
+    expect(result.logoUrl).toBe(PREVIOUS_LOGO.url);
+    expect(result.contactPhone).toBe('+5491122334455');
+  });
 });
 
 describe('uploadLogo', () => {

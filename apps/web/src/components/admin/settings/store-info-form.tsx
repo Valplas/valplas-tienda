@@ -75,7 +75,8 @@ const storeInfoFormSchema = z.object({
     .trim()
     .max(255, 'Máximo 255 caracteres')
     .refine((v) => v === '' || z.email().safeParse(v).success, 'Email inválido'),
-  additionalInfo: z.string().trim().max(5000, 'Máximo 5000 caracteres')
+  additionalInfo: z.string().trim().max(5000, 'Máximo 5000 caracteres'),
+  shippingPolicy: z.string().trim().max(2000, 'Máximo 2000 caracteres')
 });
 
 type StoreInfoFormData = z.infer<typeof storeInfoFormSchema>;
@@ -100,7 +101,8 @@ function toFormValues(info: StoreInfo): StoreInfoFormData {
     priceListUrl: info.priceListUrl ?? '',
     contactPhone: info.contactPhone ?? '',
     contactEmail: info.contactEmail ?? '',
-    additionalInfo: info.additionalInfo ?? ''
+    additionalInfo: info.additionalInfo ?? '',
+    shippingPolicy: info.shippingPolicy ?? ''
   };
 }
 
@@ -120,7 +122,8 @@ function toPayload(values: StoreInfoFormData): StoreInfoPayload {
     price_list_url: emptyToNull(values.priceListUrl),
     contact_phone: emptyToNull(values.contactPhone),
     contact_email: emptyToNull(values.contactEmail),
-    additional_info: emptyToNull(values.additionalInfo)
+    additional_info: emptyToNull(values.additionalInfo),
+    shipping_policy: emptyToNull(values.shippingPolicy)
   };
 }
 
@@ -293,6 +296,7 @@ export function StoreInfoForm({ storeInfo, onChange }: StoreInfoFormProps) {
           inputMode="decimal"
           min={0}
           step="0.01"
+          helperText="Solo informativo. La regla real de envío gratis son los tramos por canal en Envíos."
           error={errors.freeShippingFrom?.message}
           {...register('freeShippingFrom')}
         />
@@ -391,6 +395,16 @@ export function StoreInfoForm({ storeInfo, onChange }: StoreInfoFormProps) {
         rows={4}
         error={errors.additionalInfo?.message}
         {...register('additionalInfo')}
+      />
+
+      <FormField
+        as="textarea"
+        label="Política de envío"
+        rows={4}
+        maxLength={2000}
+        helperText="Es lo que el bot de WhatsApp les cuenta a los clientes sobre el envío (por ejemplo: cómo se cobra el flete)."
+        error={errors.shippingPolicy?.message}
+        {...register('shippingPolicy')}
       />
 
       <LoadingButton type="submit" loading={saving} loadingText="Guardando...">

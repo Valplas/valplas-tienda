@@ -11,11 +11,11 @@ const router = Router();
  * @swagger
  * /api/settings:
  *   get:
- *     summary: Configuración pública de la tienda (logo)
+ *     summary: Configuración pública de la tienda (logo y teléfono de contacto)
  *     tags: [Settings]
  *     responses:
  *       200:
- *         description: "{ settings: { logoUrl, logoWidth, logoHeight } } — logoUrl null = sin logo (la web muestra el nombre)"
+ *         description: "{ settings: { logoUrl, logoWidth, logoHeight, contactPhone } } — logoUrl null = sin logo (la web muestra el nombre); contactPhone null = sin teléfono de contacto"
  */
 router.get('/', settingsController.getSettings);
 
@@ -101,6 +101,7 @@ router.delete(
  *               contact_phone: { type: string }
  *               contact_email: { type: string }
  *               additional_info: { type: string }
+ *               shipping_policy: { type: string, maxLength: 2000, description: "Política de envíos en texto libre (el bot la cita)" }
  *     responses:
  *       200:
  *         description: Información guardada

@@ -1,3 +1,5 @@
+import type { GeocodeStatus } from '@/types';
+
 /**
  * Formatea un numero como precio en pesos argentinos
  * @param amount - Monto a formatear
@@ -68,6 +70,18 @@ export function formatPhone(phone: string): string {
 }
 
 /**
+ * Teléfono argentino en E.164 para mostrar: "+54 11 4123-4567" (fijo) o "+54 9 11 4123-4567"
+ * (móvil). Si no se reconoce el formato devuelve el texto original.
+ */
+export function formatPhoneInternational(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const match = digits.match(/^54(9?)(\d{2})(\d{4})(\d{4})$/);
+  if (!match) return phone.trim();
+  const [, mobile, area, first, second] = match;
+  return `+54 ${mobile ? '9 ' : ''}${area} ${first}-${second}`;
+}
+
+/**
  * Parses an Argentine price string typed by an admin user into pesos ARS (float, 2 decimals).
  * Rules:
  *   "100"    → 100.00  (plain integer = pesos)
@@ -88,4 +102,79 @@ export function parsePriceInput(value: string): number {
   const pesos = parseFloat(normalized);
   if (isNaN(pesos)) return 0;
   return Math.round(pesos * 100) / 100;
+}
+
+/** Km con formato es-AR y hasta 1 decimal: 300 → "300", 18.1 → "18,1". */
+export function formatKm(km: number): string {
+  return new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(km);
+}
+
+/** Monto en ARS sin decimales cuando es entero: 2000 → "$2.000", 2000.5 → "$2.000,50". */
+export function formatPriceCompact(amount: number): string {
+  const whole = Number.isInteger(amount);
+  return new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS',
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2
+  }).format(amount);
+}
+
+/** "18,1 km × $2.000/km · gratis desde $55.000" (omite lo que el pedido no tenga). */
+export function formatShippingBreakdown(order: {
+  shippingDistanceKm?: number | null;
+  shippingPricePerKm?: number | null;
+  shippingFreeFrom?: number | null;
+}): string {
+  if (order.shippingDistanceKm == null) return '';
+  let text = `${formatKm(order.shippingDistanceKm)} km`;
+  if (order.shippingPricePerKm != null) {
+    text += ` × ${formatPriceCompact(order.shippingPricePerKm)}/km`;
+  }
+  if (order.shippingFreeFrom != null) {
+    text += ` · gratis desde ${formatPriceCompact(order.shippingFreeFrom)}`;
+  }
+  return text;
+}
+
+/**
+ * Link de WhatsApp (wa.me) para un teléfono argentino guardado por el negocio.
+ * Conservador: deja solo dígitos, exige 10 a 13 y antepone 54 si falta.
+ * Devuelve null si el teléfono no sirve para armar el link.
+ */
+export function buildWhatsappLink(phone: string | null | undefined): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 13) return null;
+  const withCountry = digits.startsWith('54') ? digits : `54${digits}`;
+  return `https://wa.me/${withCountry}`;
+}
+
+/** Texto de plazo de entrega: "llega en 1-3 días", "llega en 2 días", null si no hay datos. */
+export function formatEstimatedDays(min: number | null, max: number | null): string | null {
+  if (min == null && max == null) return null;
+  if (min != null && max != null && min !== max) return `llega en ${min}-${max} días`;
+  const days = (min ?? max) as number;
+  return `llega en ${days} ${days === 1 ? 'día' : 'días'}`;
+}
+
+/** URL de Google Maps para abrir un punto exacto */
+export function googleMapsPointUrl(latitude: number, longitude: number): string {
+  return `https://www.google.com/maps?q=${latitude},${longitude}`;
+}
+
+/**
+ * Aviso por ubicación de una dirección (solo con datos guardados, sin llamar a Google).
+ * Devuelve null si no hay nada que avisar.
+ */
+export function getAddressLocationWarning(address: {
+  geocodeStatus?: GeocodeStatus;
+  isDeliverable?: boolean;
+  distanceKm?: number | null;
+}): string | null {
+  if (address.geocodeStatus === 'not_found') return 'No pudimos ubicar esta dirección';
+  if (address.isDeliverable === false && address.distanceKm != null) {
+    return `Está a ${formatKm(address.distanceKm)} km, fuera de nuestra zona de reparto`;
+  }
+  return null;
 }

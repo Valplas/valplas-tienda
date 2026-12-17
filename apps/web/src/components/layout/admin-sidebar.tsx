@@ -16,7 +16,6 @@ import {
   ShoppingCart,
   Users,
   Truck,
-  MapPin,
   Settings,
   ChevronLeft,
   type LucideIcon
@@ -66,11 +65,6 @@ const navItems: NavItem[] = [
     title: 'Envíos',
     href: '/admin/envios',
     icon: Truck
-  },
-  {
-    title: 'Zonas de Envío',
-    href: '/admin/zonas',
-    icon: MapPin
   },
   {
     title: 'Configuración',

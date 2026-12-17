@@ -92,7 +92,8 @@ export const storeInfoSchema = z.object({
     .nullish()
     .or(z.literal('').transform(() => null))
     .transform((v) => (v ? v.toLowerCase() : null)),
-  additional_info: optionalText(5000)
+  additional_info: optionalText(5000),
+  shipping_policy: optionalText(2000)
 });
 
 export type StoreInfoInput = z.output<typeof storeInfoSchema>;

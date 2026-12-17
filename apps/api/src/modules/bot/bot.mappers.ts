@@ -13,7 +13,7 @@ import type { ProductAttributeView } from '../attributes/attribute.types.js';
 import type { CategoryWithChildren } from '../categories/category.types.js';
 import type { User } from '../users/user.types.js';
 import type { UserAddressWithDelivery } from '../addresses/address.types.js';
-import type { ShippingQuote } from '../shipping/shipping.types.js';
+import type { DistanceShippingOption } from '../shipping/shipping-quote.js';
 
 export interface BotCategory {
   id: string;
@@ -144,7 +144,9 @@ export function toBotAddress(address: UserAddressWithDelivery) {
     postcode: address.postcode,
     notes: address.notes,
     is_default: address.is_default,
-    is_deliverable: address.is_deliverable
+    geocode_status: address.geocode_status,
+    is_deliverable: address.is_deliverable,
+    distance_km: address.distance_km
   };
 }
 
@@ -171,12 +173,23 @@ export function toBotQuoteLine(
 
 export type BotQuoteLine = ReturnType<typeof toBotQuoteLine>;
 
-export function toBotShippingOption(option: ShippingQuote, subtotal: number) {
+/** "1-3" (días hábiles estimados), "2" si coinciden o solo hay un extremo, null sin dato. */
+function formatEstimatedDays(min: number | null, max: number | null): string | null {
+  if (min !== null && max !== null) return min === max ? String(min) : `${min}-${max}`;
+  const only = min ?? max;
+  return only === null ? null : String(only);
+}
+
+export function toBotShippingOption(option: DistanceShippingOption, subtotal: number) {
   return {
     carrier_id: option.carrier_id,
     carrier_name: option.carrier_name,
+    pricing_mode: option.pricing_mode,
+    price_per_km: option.price_per_km,
+    distance_km: option.distance_km,
+    free_shipping_from: option.free_shipping_from,
     price: option.price,
-    estimated_days: option.estimated_days,
+    estimated_days: formatEstimatedDays(option.estimated_days_min, option.estimated_days_max),
     total: Math.round((subtotal + option.price) * 100) / 100
   };
 }
