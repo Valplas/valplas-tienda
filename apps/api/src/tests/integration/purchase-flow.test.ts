@@ -12,10 +12,18 @@ import {
   createTestUser,
   createTestAddress,
   createTestShipping,
-  getTestProduct,
+  createTestTier,
   getProductStock
 } from '../helpers.js';
 import { query } from '../../infrastructure/database/client.js';
+
+async function getProduct(id: string): Promise<{ id: string; name: string; sku: string }> {
+  const result = await query<{ id: string; name: string; sku: string }>(
+    'SELECT id, name, sku FROM products WHERE id = $1',
+    [id]
+  );
+  return result.rows[0];
+}
 
 const SHIPPING_PRICE = 1500;
 
@@ -36,7 +44,8 @@ describe('Complete Purchase Flow (Integration)', () => {
     const shipping = await createTestShipping(SHIPPING_PRICE);
 
     // 3. Producto real con stock
-    const product = await getTestProduct(5);
+    const tier = await createTestTier(5);
+    const product = await getProduct(tier.productId);
     const initialStock = await getProductStock(product.id);
 
     // 4. Create order (reserva stock vía trigger)
@@ -44,7 +53,7 @@ describe('Complete Purchase Flow (Integration)', () => {
       shipping_address_id: address.id,
       shipping_carrier_id: shipping.carrierId,
       payment_method: 'manual',
-      items: [{ product_id: product.id, quantity: 2 }]
+      items: [{ product_id: product.id, price_list_id: tier.priceListId, quantity: 2 }]
     });
 
     expect(order.order_number).toMatch(/^VLP-\d{8}-\d{4,}$/);
@@ -65,7 +74,7 @@ describe('Complete Purchase Flow (Integration)', () => {
     expect(orderItems.rows[0].quantity).toBe(2);
 
     // 7. Totales
-    const expectedSubtotal = Math.trunc(product.cost_price * 2 * 100) / 100;
+    const expectedSubtotal = Math.trunc(tier.unitPrice * 2 * 100) / 100;
     expect(order.subtotal).toBeCloseTo(expectedSubtotal, 2);
     expect(order.total).toBeCloseTo(expectedSubtotal + SHIPPING_PRICE, 2);
 
@@ -102,13 +111,14 @@ describe('Complete Purchase Flow (Integration)', () => {
     const user = await createTestUser();
     const address = await createTestAddress(user.id);
     const shipping = await createTestShipping(SHIPPING_PRICE);
-    const product = await getTestProduct(5);
+    const tier = await createTestTier(5);
+    const product = await getProduct(tier.productId);
 
     const { order } = await orderDomain.createOrder(user.id, {
       shipping_address_id: address.id,
       shipping_carrier_id: shipping.carrierId,
       payment_method: 'manual',
-      items: [{ product_id: product.id, quantity: 3 }]
+      items: [{ product_id: product.id, price_list_id: tier.priceListId, quantity: 3 }]
     });
 
     // Confirm payment → stock descontado

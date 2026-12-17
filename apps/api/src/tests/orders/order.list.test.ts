@@ -11,7 +11,7 @@ import {
   createTestAddress,
   createTestShipping,
   createRawOrder,
-  getTestProduct,
+  createTestTier,
   getProductStock
 } from '../helpers.js';
 import { query } from '../../infrastructure/database/client.js';
@@ -32,7 +32,13 @@ describe('findOrders', () => {
   });
 
   async function createOrderWithItem(userId: string, quantity: number) {
-    const product = await getTestProduct(quantity + 5);
+    const tier = await createTestTier(quantity + 5);
+    const product = (
+      await query<{ id: string; name: string; sku: string }>(
+        'SELECT id, name, sku FROM products WHERE id = $1',
+        [tier.productId]
+      )
+    ).rows[0];
     const baseline = await getProductStock(product.id);
     restore = { productId: product.id, ...baseline };
     const addressId = (await createTestAddress(userId)).id;
@@ -41,7 +47,7 @@ describe('findOrders', () => {
       shipping_address_id: addressId,
       shipping_carrier_id: carrierId,
       payment_method: 'manual',
-      items: [{ product_id: product.id, quantity }]
+      items: [{ product_id: product.id, price_list_id: tier.priceListId, quantity }]
     });
     return { orderId: order.id, product };
   }

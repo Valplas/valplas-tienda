@@ -18,7 +18,6 @@ import {
   createTestShipping,
   createTestTier,
   deleteTestTiers,
-  getTestProduct,
   type TestTier
 } from '../helpers.js';
 
@@ -29,19 +28,25 @@ describe('pedidos: envío por distancia', () => {
   let addressId: string;
   let carrierId: string;
   let productId: string;
+  let webPriceListId: string;
 
   beforeEach(async () => {
     userId = (await createTestUser()).id;
     addressId = (await createTestAddress(userId)).id;
     carrierId = (await createTestShipping(1500)).carrierId;
-    productId = (await getTestProduct(10)).id;
+    const baseTier = await createTestTier(10);
+    productId = baseTier.productId;
+    webPriceListId = baseTier.priceListId;
   });
 
-  const input = (carrier = carrierId, items?: { product_id: string; quantity: number }[]) => ({
+  const input = (
+    carrier = carrierId,
+    items?: { product_id: string; price_list_id: string; quantity: number }[]
+  ) => ({
     shipping_address_id: addressId,
     shipping_carrier_id: carrier,
     payment_method: 'manual' as const,
-    items: items ?? [{ product_id: productId, quantity: 1 }]
+    items: items ?? [{ product_id: productId, price_list_id: webPriceListId, quantity: 1 }]
   });
 
   async function orderCount(): Promise<number> {
@@ -232,12 +237,7 @@ describe('pedidos: envío por distancia', () => {
       newAddressId = a.rows[0].id;
     });
 
-    const priceList = async () =>
-      (
-        await query<{ id: string }>(
-          'SELECT id FROM price_lists WHERE is_active = true AND deleted_at IS NULL LIMIT 1'
-        )
-      ).rows[0].id;
+    const priceList = async () => webPriceListId;
 
     it('recalculate sobrescribe costo, distancia y carrier del canal', async () => {
       googleMapsFake.setDistance(18040);

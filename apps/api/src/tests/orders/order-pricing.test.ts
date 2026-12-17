@@ -69,3 +69,44 @@ describe('priceOrderItems: stock con varias líneas del mismo producto', () => {
     expect(result.subtotal).toBe(100 + 2400);
   });
 });
+
+describe('priceOrderItems: tier obligatorio en todos los canales', () => {
+  it('web: ítem sin price_list_id → PRICE_TIER_NOT_FOUND', async () => {
+    mockProduct(100);
+
+    const result = await priceOrderItems([{ product_id: 'prod-1', quantity: 1 }]);
+
+    expect(result.problems[0]).toMatchObject({
+      code: 'PRICE_TIER_NOT_FOUND',
+      product_id: 'prod-1',
+      price_list_id: null
+    });
+    expect(result.lines).toEqual([]);
+  });
+
+  it('web: lista que no es tier del producto → PRICE_TIER_NOT_FOUND', async () => {
+    mockProduct(100);
+
+    const result = await priceOrderItems([
+      { product_id: 'prod-1', quantity: 1, price_list_id: 'pl-otra' }
+    ]);
+
+    expect(result.problems[0]).toMatchObject({
+      code: 'PRICE_TIER_NOT_FOUND',
+      product_id: 'prod-1',
+      price_list_id: 'pl-otra'
+    });
+    expect(result.lines).toEqual([]);
+  });
+
+  it('web: con tier cobra el precio del tier, nunca el costo', async () => {
+    mockProduct(100);
+
+    const result = await priceOrderItems([
+      { product_id: 'prod-1', quantity: 1, price_list_id: 'pl-unit' }
+    ]);
+
+    expect(result.problems).toEqual([]);
+    expect(result.lines[0].unit_price).toBe(100);
+  });
+});

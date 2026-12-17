@@ -2,7 +2,7 @@
 //
 // Tests del dominio de órdenes contra la DB real (triggers de stock incluidos).
 // Datos propios por test: usuario @vitest.local, dirección, carrier+zona+tarifa
-// vitest-*. Producto: uno real del catálogo con stock disponible.
+// vitest-*. Producto: uno de test con una presentación (tier) en una lista activa.
 // payment_method 'manual' para no invocar a MercadoPago.
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -11,7 +11,9 @@ import {
   createTestUser,
   createTestAddress,
   createTestShipping,
-  getTestProduct,
+  createTestTier,
+  createTestPriceList,
+  createTestProduct,
   getProductStock
 } from '../helpers.js';
 import { query } from '../../infrastructure/database/client.js';
@@ -23,7 +25,8 @@ describe('Order Service', () => {
   let addressId: string;
   let carrierId: string;
   let productId: string;
-  let basePrice: number;
+  let priceListId: string;
+  let unitPrice: number;
 
   beforeEach(async () => {
     const user = await createTestUser();
@@ -35,9 +38,10 @@ describe('Order Service', () => {
     const shipping = await createTestShipping(SHIPPING_PRICE);
     carrierId = shipping.carrierId;
 
-    const product = await getTestProduct(10);
-    productId = product.id;
-    basePrice = product.cost_price;
+    const tier = await createTestTier(10);
+    productId = tier.productId;
+    priceListId = tier.priceListId;
+    unitPrice = tier.unitPrice;
   });
 
   function orderInput(quantity: number) {
@@ -45,7 +49,7 @@ describe('Order Service', () => {
       shipping_address_id: addressId,
       shipping_carrier_id: carrierId,
       payment_method: 'manual',
-      items: [{ product_id: productId, quantity }]
+      items: [{ product_id: productId, price_list_id: priceListId, quantity }]
     };
   }
 
@@ -72,7 +76,7 @@ describe('Order Service', () => {
 
     it('should calculate totals correctly', async () => {
       const quantity = 2;
-      const expectedSubtotal = Math.trunc(basePrice * quantity * 100) / 100;
+      const expectedSubtotal = Math.trunc(unitPrice * quantity * 100) / 100;
 
       const { order } = await orderDomain.createOrder(userId, orderInput(quantity));
 
@@ -92,7 +96,11 @@ describe('Order Service', () => {
     });
 
     it('should snapshot product info in order_items', async () => {
-      const product = await getTestProduct(10);
+      const product = (
+        await query<{ name: string; sku: string }>('SELECT name, sku FROM products WHERE id = $1', [
+          productId
+        ])
+      ).rows[0];
 
       const { order } = await orderDomain.createOrder(userId, orderInput(1));
 
@@ -101,7 +109,22 @@ describe('Order Service', () => {
       expect(items.rows.length).toBe(1);
       expect(items.rows[0].product_name).toBe(product.name);
       expect(items.rows[0].product_sku).toBe(product.sku);
-      expect(Number(items.rows[0].unit_price)).toBeCloseTo(product.cost_price, 2);
+      expect(Number(items.rows[0].unit_price)).toBeCloseTo(unitPrice, 2);
+    });
+
+    it('pedido web con la lista del bot (no web) → PRICE_TIER_NOT_FOUND', async () => {
+      const webList = await createTestPriceList({ margin: 10 });
+      const botList = await createTestPriceList({ margin: 20 });
+      const product = await createTestProduct({
+        tiers: [{ minQuantity: 1, priceListId: webList.id, botPriceListId: botList.id }]
+      });
+
+      await expect(
+        orderDomain.createOrder(userId, {
+          ...orderInput(1),
+          items: [{ product_id: product.id, price_list_id: botList.id, quantity: 1 }]
+        })
+      ).rejects.toMatchObject({ code: 'PRICE_TIER_NOT_FOUND' });
     });
 
     it('should reject an address that belongs to another user', async () => {

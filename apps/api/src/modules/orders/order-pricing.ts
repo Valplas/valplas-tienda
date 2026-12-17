@@ -84,12 +84,6 @@ export interface OrderPricingResult {
 }
 
 export interface OrderPricingOptions {
-  /**
-   * Exigir un tier (producto, lista) existente. Sin esto, un ítem sin price_list_id o con una
-   * lista que no aplica al producto se vende a costo (comportamiento histórico del checkout
-   * web). Los canales externos (bot) lo activan.
-   */
-  requireTier?: boolean;
   /** Canal de precio: de qué columna de lista salen los tiers. Default 'web'. */
   priceChannel?: PriceChannel;
 }
@@ -144,7 +138,8 @@ export async function priceOrderItems(
       ? tierMap.get(`${item.product_id}:${item.price_list_id}`)
       : undefined;
 
-    if (options.requireTier && !tier) {
+    // Todo ítem exige un tier (producto, lista) del canal: nunca se vende a costo.
+    if (!tier) {
       problems.push({
         code: 'PRICE_TIER_NOT_FOUND',
         product_id: item.product_id,
@@ -154,9 +149,8 @@ export async function priceOrderItems(
       continue;
     }
 
-    const bundleSize = tier?.minQuantity ?? 1;
-    // Sin lista asignada se vende a costo (placeholder hasta asignar lista)
-    const unitPrice = tier?.unitPrice ?? product.costPrice;
+    const bundleSize = tier.minQuantity;
+    const unitPrice = tier.unitPrice;
     const realQuantity = item.quantity * bundleSize; // unidades reales (para stock)
     const pricePerBundle = computeBundlePrice(unitPrice, bundleSize);
     const itemSubtotal = Math.trunc(pricePerBundle * item.quantity * 100) / 100;
@@ -199,7 +193,7 @@ export async function priceOrderItems(
             priceListId: item.price_list_id ?? '',
             minQuantity: bundleSize,
             unitPrice,
-            label: tier?.label ?? null
+            label: tier.label ?? null
           }
         )
       ),

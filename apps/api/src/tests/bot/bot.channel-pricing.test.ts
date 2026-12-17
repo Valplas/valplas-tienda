@@ -162,7 +162,7 @@ describe('bot: precios por canal', () => {
     ).rejects.toMatchObject({ code: 'PRICE_TIER_NOT_FOUND' });
   });
 
-  it('createOrder con canal whatsapp sin requireTier igual exige tier del bot', async () => {
+  it('createOrder con canal whatsapp exige tier del bot', async () => {
     await expect(
       orderDomain.createOrder(
         customerId,
