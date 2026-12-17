@@ -2,7 +2,9 @@
 //
 // Smoke test contra Google Maps REAL (Geocoding + Routes). No es parte del test suite.
 //
-//   bunx tsx src/infrastructure/external/google-maps/smoke.ts "<origen>" "<destino>"
+//   node --import tsx src/infrastructure/external/google-maps/smoke.ts "<origen>" "<destino>"
+//
+// (En Windows no usar `bunx tsx`: parte los argumentos entre comillas en cada espacio.)
 //
 // Nunca imprime la clave ni los place_id. Sale con código 1 ante el primer paso fallido.
 
