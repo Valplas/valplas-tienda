@@ -30,16 +30,22 @@ export function resolveIsActiveFilter(
 
 /**
  * Quita el costo y agrega el precio de venta efectivo. Misma regla que
- * EFFECTIVE_PRICE_SQL del catálogo: tier de menor min_quantity, o cost_price
- * si el producto no tiene lista asignada. Los tiers vienen ordenados por
- * nombre de lista, por eso se busca el mínimo explícitamente.
+ * EFFECTIVE_PRICE_SQL del catálogo: tier de menor min_quantity. Un producto
+ * sin tiers de lista web activa no se vende ni se muestra: lanza PRODUCT_NOT_FOUND.
+ * Los tiers vienen ordenados por nombre de lista, por eso se busca el mínimo explícitamente.
  */
 export function toPublicProduct(
   product: ProductWithDetails,
   attributes: ProductAttributeView[] = []
 ): PublicProduct {
   // `attributes` del detalle admin trae ids internos: se reemplaza por la vista pública
-  const { costPrice, priceTiers, attributes: _adminAttributes, tags: _tags, ...rest } = product;
+  const {
+    costPrice: _costPrice,
+    priceTiers,
+    attributes: _adminAttributes,
+    tags: _tags,
+    ...rest
+  } = product;
   const salesUnit = {
     label: product.unitLabel ?? null,
     contentQuantity:
@@ -66,12 +72,17 @@ export function toPublicProduct(
     description: view.description
   }));
 
+  // Sin tier web activo el producto no se vende por la web: no existe para el publico
+  if (publicTiers.length === 0) {
+    throw new AppError('PRODUCT_NOT_FOUND', 'Producto no encontrado', 404);
+  }
+
   return {
     ...rest,
     unit: toPublicUnit(salesUnit),
     attributes,
     priceTiers: publicTiers,
-    price: publicTiers[0]?.unitPrice ?? costPrice
+    price: publicTiers[0].unitPrice
   };
 }
 

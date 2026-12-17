@@ -77,8 +77,8 @@ describe('catálogo del bot por canal', () => {
     });
     const bot = await botDomain.getProduct(q.id);
     expect(bot.presentations.map((x) => [x.price_list_id, x.unit_price])).toEqual([[D, 1250]]);
-    const [web] = await catalogRepository.findPublicProductsByIds([q.id]);
-    expect(web.tiers).toEqual([]);
+    // Sin lista web activa el producto no se muestra en la web
+    expect(await catalogRepository.findPublicProductsByIds([q.id])).toEqual([]);
   });
 
   it('sort por precio usa el precio del bot y deja al final los sin precio, en los dos sentidos', async () => {

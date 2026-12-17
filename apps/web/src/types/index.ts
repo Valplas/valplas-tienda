@@ -343,7 +343,7 @@ export interface ProductUnit {
 export interface PriceTier {
   minQuantity: number;
   unitPrice: number;
-  priceListId?: string;
+  priceListId: string;
   priceListName?: string;
   /** Nombre de la presentación (admin: puede ser null → se usa el fallback). */
   label?: string | null;

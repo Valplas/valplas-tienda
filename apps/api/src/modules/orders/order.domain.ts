@@ -6,11 +6,7 @@ import { quoteShipping, quoteErrorToAppError } from '../shipping/shipping-quote.
 import { formatKm } from '../shipping/distance-pricing.js';
 import { pinnedPoint } from '../shipping/address-distance.js';
 import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
-import {
-  priceOrderItems,
-  pricingProblemToError,
-  type OrderPricingOptions
-} from './order-pricing.js';
+import { priceOrderItems, pricingProblemToError } from './order-pricing.js';
 import { createPaymentLinkForOrder } from './order-payment.js';
 import type { CreateOrderChannelOptions } from './order.repository.js';
 import * as addressRepository from '../addresses/address.repository.js';
@@ -175,8 +171,7 @@ export async function getOrderByNumber(
   return toOrderDetailView(orderWithDetails, isAdmin);
 }
 
-export interface CreateOrderOptions
-  extends CreateOrderChannelOptions, Pick<OrderPricingOptions, 'requireTier'> {
+export interface CreateOrderOptions extends CreateOrderChannelOptions {
   /**
    * No crear el link de MP dentro de createOrder: el llamador lo crea después con
    * createPaymentLinkForOrder y decide qué hacer si MP falla (el bot devuelve la orden igual
@@ -209,8 +204,6 @@ export async function createOrder(
   // El canal de precio lo define el canal de venta; el llamador no lo elige
   const priceChannel = priceChannelForSalesChannel(options.channel ?? 'web');
   const { lines, subtotal, problems } = await priceOrderItems(data.items, {
-    // En el canal bot nunca se vende al costo: exige tier sin depender del llamador
-    requireTier: options.requireTier || priceChannel === 'bot',
     priceChannel
   });
   if (problems.length > 0) {

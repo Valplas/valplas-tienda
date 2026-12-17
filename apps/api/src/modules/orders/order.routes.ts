@@ -85,9 +85,23 @@ router.get('/me/summary', orderController.getOrderSummary);
  *         application/json:
  *           schema:
  *             type: object
+ *             properties:
+ *               items:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     product_id: { type: string, format: uuid }
+ *                     quantity: { type: integer, minimum: 1 }
+ *                     price_list_id:
+ *                       type: string
+ *                       format: uuid
+ *                       description: "Lista web de la presentación elegida (requerida en la práctica: sin ella el pedido se rechaza)."
  *     responses:
  *       201:
  *         description: Order created
+ *       400:
+ *         description: "PRICE_TIER_NOT_FOUND: el producto no tiene un tier activo en la lista web indicada."
  */
 router.post('/', validate(createOrderSchema, 'body'), orderController.createOrder);
 

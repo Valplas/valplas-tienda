@@ -75,9 +75,9 @@ export interface CatalogFilters {
   limit?: number;
 }
 
-// Precio efectivo de venta: precio del tier unitario (menor min_quantity) o, en la web, si el
-// producto no tiene lista asignada, cost_price tal cual. El bot no tiene reemplazo: sin lista
-// del bot no hay precio (NULL). La columna de lista sale de un mapa fijo por canal, nunca de un
+// Precio efectivo de venta: precio del tier unitario (menor min_quantity). Web: sin lista activa
+// no se muestra el producto (ver hasActiveTierSql). Bot: sin lista el precio es NULL.
+// Nunca se cae a cost_price. La columna de lista sale de un mapa fijo por canal, nunca de un
 // valor recibido en un request.
 // Se calcula UNA vez por fila con LATERAL y se reutiliza (`ep.tier_price`) en SELECT, filtro y orden;
 // antes era un subquery correlacionado repetido hasta 3 veces por fila.
@@ -95,8 +95,20 @@ function priceLateral(channel: PriceChannel): string {
 ) ep ON true`;
 }
 
-function effectivePriceSql(channel: PriceChannel): string {
-  return channel === 'bot' ? 'ep.tier_price' : 'COALESCE(ep.tier_price, p.cost_price)';
+const EFFECTIVE_PRICE_SQL = 'ep.tier_price';
+
+// Condicion autocontenida (no depende del LATERAL `ep`): el producto tiene al menos un tier
+// activo con lista activa del canal. La web exige esto para mostrar un producto.
+function hasActiveTierSql(channel: PriceChannel): string {
+  return `EXISTS (
+  SELECT 1
+  FROM product_price_tiers ppt
+  JOIN price_lists pl ON pl.id = ppt.${PRICE_LIST_COLUMN[channel]}
+  WHERE ppt.product_id = p.id
+    AND ppt.is_active = true
+    AND pl.is_active = true
+    AND pl.deleted_at IS NULL
+)`;
 }
 
 // Mapea la opción de orden a su cláusula SQL. Whitelist estricta: evita
@@ -105,7 +117,7 @@ function effectivePriceSql(channel: PriceChannel): string {
 // En el bot los productos sin precio van al final en los dos sentidos (en DESC Postgres pone
 // los NULL primero por defecto).
 function orderByClause(sort: CatalogSort, channel: PriceChannel): string {
-  const price = effectivePriceSql(channel);
+  const price = EFFECTIVE_PRICE_SQL;
   const nulls = channel === 'bot' ? ' NULLS LAST' : '';
   const clauses: Record<CatalogSort, string> = {
     featured: 'p.is_featured DESC, p.name ASC, p.id ASC',
@@ -194,8 +206,9 @@ export async function findPublicProducts(
     limit = 20
   } = filters;
   const channel = options.channel ?? 'web';
-  const effectivePrice = effectivePriceSql(channel);
+  const effectivePrice = EFFECTIVE_PRICE_SQL;
   const conditions: string[] = ['p.deleted_at IS NULL', 'p.is_active = true'];
+  if (channel === 'web') conditions.push(hasActiveTierSql('web'));
   if (!include_out_of_stock) {
     conditions.push('(p.stock - p.reserved_stock) > 0');
   }
@@ -421,7 +434,7 @@ export async function findPublicProductsByIds(
         p.sku,
         p.name,
         p.slug,
-        COALESCE(${effectivePriceSql(channel)}, 0) AS price,
+        COALESCE(${EFFECTIVE_PRICE_SQL}, 0) AS price,
         (p.stock - p.reserved_stock) AS available_stock,
         p.category_id,
         p.brand_id,
@@ -443,7 +456,9 @@ export async function findPublicProductsByIds(
         ORDER BY pi.display_order ASC
         LIMIT 1
       ) img ON true
-      WHERE p.id = ANY($1) AND p.deleted_at IS NULL AND p.is_active = true`,
+      WHERE p.id = ANY($1) AND p.deleted_at IS NULL AND p.is_active = true${
+        channel === 'web' ? ` AND ${hasActiveTierSql('web')}` : ''
+      }`,
       [productIds]
     ),
     getActiveTiersByProductIds(productIds, channel),

@@ -100,6 +100,9 @@ export function PaymentStep({
       }
     } catch (error: any) {
       toast.error(error?.message || 'Error al procesar el pago');
+      // Releer el carrito: si una línea dejó de ser válida (p. ej. sin lista web) desaparece
+      // y el reintento no repite el mismo error.
+      await loadCart().catch(() => undefined);
       setIsProcessing(false);
     }
   };

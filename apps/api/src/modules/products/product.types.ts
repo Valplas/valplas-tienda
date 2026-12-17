@@ -88,7 +88,7 @@ export interface PublicPriceTier {
 
 /**
  * Producto para endpoints públicos: sin costo, con el precio de venta
- * efectivo ya calculado (tier de menor cantidad mínima, o costo sin lista)
+ * efectivo ya calculado (tier de menor cantidad mínima; sin lista web no se expone)
  * y las presentaciones ordenadas por cantidad mínima ascendente
  */
 export type PublicProduct = Omit<

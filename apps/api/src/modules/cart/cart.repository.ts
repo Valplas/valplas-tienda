@@ -12,7 +12,6 @@ export interface CartProduct {
   name: string;
   slug: string;
   sku: string;
-  price: number;
   imageUrl: string | null;
   availableStock: number;
   unitLabel: string | null;
@@ -95,7 +94,6 @@ export async function getProductForCart(productId: string): Promise<{
   name: string;
   slug: string;
   sku: string;
-  price: number;
   imageUrl: string | null;
   availableStock: number;
 } | null> {
@@ -104,7 +102,6 @@ export async function getProductForCart(productId: string): Promise<{
     name: string;
     slug: string;
     sku: string;
-    price: number;
     image_url: string | null;
     available_stock: number;
   }>(
@@ -113,18 +110,6 @@ export async function getProductForCart(productId: string): Promise<{
       p.name,
       p.slug,
       p.sku,
-      COALESCE(
-        (SELECT TRUNC(p.cost_price * (1 + pl.margin / 100) * 100) / 100
-         FROM product_price_tiers ppt
-         JOIN price_lists pl ON pl.id = ppt.price_list_id
-         WHERE ppt.product_id = p.id
-           AND ppt.is_active = true
-           AND pl.is_active = true
-           AND pl.deleted_at IS NULL
-         ORDER BY ppt.min_quantity ASC
-         LIMIT 1),
-        p.cost_price
-      ) AS price,
       (p.stock - p.reserved_stock) as available_stock,
       (SELECT url FROM product_images WHERE product_id = p.id AND is_primary = true LIMIT 1) as image_url
      FROM products p
@@ -142,7 +127,6 @@ export async function getProductForCart(productId: string): Promise<{
     name: row.name,
     slug: row.slug,
     sku: row.sku,
-    price: Number(row.price),
     imageUrl: row.image_url,
     availableStock: row.available_stock
   };
@@ -161,7 +145,6 @@ export async function getProductsForCart(productIds: string[]): Promise<CartProd
     name: string;
     slug: string;
     sku: string;
-    price: number;
     image_url: string | null;
     available_stock: number;
     unit_label: string | null;
@@ -173,18 +156,6 @@ export async function getProductsForCart(productIds: string[]): Promise<CartProd
       p.name,
       p.slug,
       p.sku,
-      COALESCE(
-        (SELECT TRUNC(p.cost_price * (1 + pl.margin / 100) * 100) / 100
-         FROM product_price_tiers ppt
-         JOIN price_lists pl ON pl.id = ppt.price_list_id
-         WHERE ppt.product_id = p.id
-           AND ppt.is_active = true
-           AND pl.is_active = true
-           AND pl.deleted_at IS NULL
-         ORDER BY ppt.min_quantity ASC
-         LIMIT 1),
-        p.cost_price
-      ) AS price,
       (p.stock - p.reserved_stock) as available_stock,
       (SELECT url FROM product_images WHERE product_id = p.id AND is_primary = true LIMIT 1) as image_url,
       p.unit_label, p.unit_content_quantity, p.unit_content_label
@@ -198,7 +169,6 @@ export async function getProductsForCart(productIds: string[]): Promise<CartProd
     name: row.name,
     slug: row.slug,
     sku: row.sku,
-    price: Number(row.price),
     imageUrl: row.image_url,
     availableStock: row.available_stock,
     unitLabel: row.unit_label,

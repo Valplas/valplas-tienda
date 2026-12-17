@@ -32,6 +32,16 @@ afterAll(async () => {
 });
 
 describe('GET /api/products/slug/:slug', () => {
+  it('producto sin lista web → 404', async () => {
+    const product = await createTestProduct({ tiers: [] });
+
+    const response = await fetch(`${base}/slug/${product.slug}`);
+    const body = (await response.json()) as any;
+
+    expect(response.status).toBe(404);
+    expect(body).toMatchObject({ success: false, error: { code: 'PRODUCT_NOT_FOUND' } });
+  });
+
   it('devuelve priceTiers descriptas, unit y nunca priceListName', async () => {
     const product = await createTestProduct({
       stock: 500,

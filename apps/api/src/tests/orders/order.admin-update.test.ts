@@ -13,7 +13,7 @@ import {
   createTestUser,
   createTestAddress,
   createTestShipping,
-  getTestProduct
+  createTestTier
 } from '../helpers.js';
 import { query } from '../../infrastructure/database/client.js';
 
@@ -43,18 +43,16 @@ describe('updateAdminOrder', () => {
 
     carrierId = (await createTestShipping(PRICE_A)).carrierId;
 
-    productId = (await getTestProduct(10)).id;
-    const priceList = await query<{ id: string }>(
-      'SELECT id FROM price_lists WHERE is_active = true AND deleted_at IS NULL LIMIT 1'
-    );
-    priceListId = priceList.rows[0].id;
+    const tier = await createTestTier(10);
+    productId = tier.productId;
+    priceListId = tier.priceListId;
 
     // Pedido web pagado y en proceso, con envío cobrado a la dirección A
     const { order } = await orderDomain.createOrder(userId, {
       shipping_address_id: addressA,
       shipping_carrier_id: carrierId,
       payment_method: 'manual',
-      items: [{ product_id: productId, quantity: 1 }]
+      items: [{ product_id: productId, price_list_id: priceListId, quantity: 1 }]
     });
     orderId = order.id;
     await orderDomain.updateOrderStatus(orderId, { status: 'payment_confirmed' }, userId, true);

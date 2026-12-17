@@ -67,7 +67,8 @@ export function clearCartCookie(res: Response): void {
 
 /**
  * Identidad de línea del carrito: (producto, presentación). Cada presentación es un tier
- * (lista de precios + tamaño de bulto); sin priceListId es la línea "a costo" del producto.
+ * (lista de precios web + tamaño de bulto). Toda línea tiene tier activo; las que no lo
+ * tienen (cookies viejas, tier desactivado) se descartan al leer el carrito.
  */
 type CartLineRef = Pick<CartItem, 'productId' | 'priceListId'>;
 
@@ -91,10 +92,13 @@ function tierKey(line: CartLineRef): string | null {
   return line.priceListId ? `${line.productId}:${line.priceListId}` : null;
 }
 
-/** Unidades por bulto de la línea (1 si no tiene tier o el tier ya no está activo). */
+/**
+ * Unidades por bulto de la línea. 0 si no tiene tier activo: esas líneas obsoletas se descartan
+ * en getCartWithDetails, así que no ocupan stock.
+ */
 function bundleSizeOf(line: CartLineRef, tiersMap: Map<string, TierInfo>): number {
   const key = tierKey(line);
-  return (key && tiersMap.get(key)?.minQuantity) || 1;
+  return (key && tiersMap.get(key)?.minQuantity) || 0;
 }
 
 /** Tiers de todas las líneas con presentación del producto (+ extra), en un solo query. */
@@ -119,6 +123,17 @@ function unitsOfOtherLines(cart: Cart, line: CartLineRef, tiersMap: Map<string, 
   return cart.items
     .filter((item) => item.productId === line.productId && !isSameLine(item, line))
     .reduce((sum, item) => sum + item.quantity * bundleSizeOf(item, tiersMap), 0);
+}
+
+function assertActiveTier(line: CartLineRef, tiersMap: Map<string, TierInfo>): void {
+  const key = tierKey(line);
+  if (!key || !tiersMap.has(key)) {
+    throw new AppError(
+      'TIER_NOT_FOUND',
+      'No existe un tier activo para este producto con la lista de precios indicada',
+      400
+    );
+  }
 }
 
 function insufficientStockError(availableUnits: number, bundleSize: number): AppError {
@@ -164,11 +179,12 @@ export async function getCartWithDetails(cart: Cart): Promise<CartSummary> {
     const product = productsMap.get(item.productId);
     if (!product) continue;
 
+    // Sin tier activo (línea vieja "a costo" o tier desactivado) la línea se descarta
     const key = tierKey(item);
     const tier = key ? tiersMap.get(key) : null;
+    if (!tier) continue;
 
-    const minQuantity = tier ? tier.minQuantity : 1;
-    const unitPrice = tier ? tier.unitPrice : product.price;
+    const { minQuantity, unitPrice } = tier;
     const pricePerBundle = Math.trunc(unitPrice * minQuantity * 100) / 100;
 
     // quantity = bultos; se recorta para que las unidades no superen el stock restante
@@ -191,7 +207,7 @@ export async function getCartWithDetails(cart: Cart): Promise<CartSummary> {
         priceListId: item.priceListId ?? '',
         minQuantity,
         unitPrice,
-        label: tier?.label ?? null
+        label: tier.label
       }
     );
 
@@ -202,7 +218,7 @@ export async function getCartWithDetails(cart: Cart): Promise<CartSummary> {
       name: product.name,
       slug: product.slug,
       sku: product.sku,
-      price: product.price,
+      price: unitPrice,
       imageUrl: product.imageUrl,
       availableStock: product.availableStock,
       minQuantity,
@@ -244,14 +260,7 @@ export async function addToCart(
 
   // Tiers de la presentación nueva y de las líneas que ya están (stock compartido)
   const tiersMap = await getTiersForProductLines(cart, data.productId, line);
-  const lineKey = tierKey(line);
-  if (lineKey && !tiersMap.has(lineKey)) {
-    throw new AppError(
-      'TIER_NOT_FOUND',
-      'No existe un tier activo para este producto con la lista de precios indicada',
-      400
-    );
-  }
+  assertActiveTier(line, tiersMap);
 
   // Misma presentación → suma bultos; otra presentación → línea separada
   const existingItem = cart.items.find((item) => isSameLine(item, line));
@@ -270,7 +279,7 @@ export async function addToCart(
     cart.items.push({
       productId: data.productId,
       quantity: data.quantity,
-      ...(data.priceListId && { priceListId: data.priceListId })
+      priceListId: data.priceListId
     });
   }
 
@@ -296,6 +305,8 @@ export async function updateCartItem(
     cartRepository.getAvailableStock(productId),
     getTiersForProductLines(cart, productId)
   ]);
+
+  assertActiveTier(item, tiersMap);
 
   // Stock en unidades reales: esta línea + las demás presentaciones del producto
   const bundleSize = bundleSizeOf(item, tiersMap);

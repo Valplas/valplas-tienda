@@ -63,4 +63,25 @@ describe('GET /api/cart: presentaciones descriptas', () => {
       presentationContains: '10 cajas (1.000 unidades)'
     });
   });
+
+  it('descarta la línea vieja sin priceListId y reescribe la cookie solo con la válida', async () => {
+    const product = await createTestProduct({ stock: 500 });
+    const old = await createTestProduct({ stock: 500 });
+    const valid = { productId: product.id, quantity: 2, priceListId: product.priceListIds[0] };
+    const cart = { items: [{ productId: old.id, quantity: 1 }, valid] };
+
+    const response = await fetch(base, {
+      headers: { cookie: `cart=${encodeURIComponent(JSON.stringify(cart))}` }
+    });
+    const body = (await response.json()) as any;
+
+    expect(response.status).toBe(200);
+    expect(body.data.cart.items).toHaveLength(1);
+    expect(body.data.cart.items[0].productId).toBe(product.id);
+
+    const setCookie = response.headers.getSetCookie().find((c) => c.startsWith('cart='));
+    expect(setCookie).toBeDefined();
+    const saved = JSON.parse(decodeURIComponent(setCookie!.split(';')[0].slice('cart='.length)));
+    expect(saved).toEqual({ items: [valid] });
+  });
 });

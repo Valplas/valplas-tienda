@@ -25,7 +25,7 @@ import { camelCaseResponse } from '../../shared/middleware/camel-case.middleware
 import { generateAccessToken } from '../../modules/auth/auth.service.js';
 import { env } from '../../env.js';
 import { query } from '../../infrastructure/database/client.js';
-import { createTestProduct, uniqueSuffix } from '../helpers.js';
+import { createTestPriceList, createTestProduct, uniqueSuffix } from '../helpers.js';
 
 const ID = '00000000-0000-0000-0000-000000000001';
 const API_KEY = 'k'.repeat(64);
@@ -175,6 +175,13 @@ describe('sin N+1', () => {
       [suffix, categoryId]
     );
     const ids = created.rows.map((r) => r.id);
+    // El catálogo web exige un tier activo de lista web: uno por producto, en una sola query
+    const list = await createTestPriceList({ margin: 10 });
+    await query(
+      `INSERT INTO product_price_tiers (product_id, price_list_id, min_quantity, is_active)
+       SELECT pid, $2, 1, true FROM unnest($1::uuid[]) pid`,
+      [ids, list.id]
+    );
     await query(
       `INSERT INTO product_attribute_values (product_id, attribute_id, value_number)
        SELECT pid, $2, 20 FROM unnest($1::uuid[]) pid`,

@@ -33,6 +33,7 @@ router.get(
 /**
  * GET /api/products/slug/:slug
  * Obtener producto por slug (público: sin costo, con precio de venta)
+ * Responde 404 (PRODUCT_NOT_FOUND) si el producto no tiene lista de precio web activa
  * NOTA: Esta ruta debe ir antes de /:id para evitar conflictos
  */
 router.get('/slug/:slug', productController.getProductBySlug);

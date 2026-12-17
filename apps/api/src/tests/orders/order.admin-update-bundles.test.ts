@@ -57,7 +57,7 @@ async function createProcessingOrder(
       payment_method: 'manual',
       items
     },
-    channel === 'whatsapp' ? { channel: 'whatsapp', requireTier: true } : undefined
+    channel === 'whatsapp' ? { channel: 'whatsapp' } : undefined
   );
   await orderDomain.updateOrderStatus(order.id, { status: 'payment_confirmed' }, userId, true);
   await orderDomain.updateOrderStatus(order.id, { status: 'processing' }, userId, true);

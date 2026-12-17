@@ -5,8 +5,11 @@
 // y borra su propio tier.
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { findPublicProducts } from '../../modules/catalog/catalog.repository.js';
-import { getTestProduct } from '../helpers.js';
+import {
+  findPublicProducts,
+  findPublicProductsByIds
+} from '../../modules/catalog/catalog.repository.js';
+import { createTestPriceList, createTestProduct, getTestProduct } from '../helpers.js';
 import { query } from '../../infrastructure/database/client.js';
 
 describe('findPublicProducts', () => {
@@ -130,5 +133,89 @@ describe('findPublicProducts', () => {
     const { products, total } = await findPublicProducts({ search: 'zzzz-no-existe-9x9x' });
     expect(products).toEqual([]);
     expect(total).toBe(0);
+  });
+
+  describe('productos sin lista de precios', () => {
+    it('web: no lista productos sin tier web y no los cuenta', async () => {
+      const visible = await createTestProduct();
+      const hidden = await createTestProduct({ categoryId: visible.categoryId, tiers: [] });
+
+      const { products, total } = await findPublicProducts({
+        category_id: visible.categoryId,
+        include_out_of_stock: true
+      });
+
+      const ids = products.map((p) => p.id);
+      expect(ids).toContain(visible.id);
+      expect(ids).not.toContain(hidden.id);
+      expect(total).toBe(1);
+    });
+
+    it('web: con filtro y orden por precio tampoco aparece', async () => {
+      const visible = await createTestProduct();
+      const hidden = await createTestProduct({ categoryId: visible.categoryId, tiers: [] });
+
+      const { products, total } = await findPublicProducts({
+        category_id: visible.categoryId,
+        include_out_of_stock: true,
+        min_price: 0,
+        sort: 'price_asc'
+      });
+
+      const ids = products.map((p) => p.id);
+      expect(ids).toContain(visible.id);
+      expect(ids).not.toContain(hidden.id);
+      expect(total).toBe(1);
+    });
+
+    it('web: con solo orden por precio (sin min_price) tampoco aparece', async () => {
+      const visible = await createTestProduct();
+      const hidden = await createTestProduct({ categoryId: visible.categoryId, tiers: [] });
+
+      const { products, total } = await findPublicProducts({
+        category_id: visible.categoryId,
+        include_out_of_stock: true,
+        sort: 'price_asc'
+      });
+
+      const ids = products.map((p) => p.id);
+      expect(ids).toContain(visible.id);
+      expect(ids).not.toContain(hidden.id);
+      expect(total).toBe(1);
+    });
+
+    it('web: producto con su único tier en una lista inactiva queda oculto', async () => {
+      const inactiveList = await createTestPriceList({ margin: 10, isActive: false });
+      const hidden = await createTestProduct({
+        tiers: [{ minQuantity: 1, priceListId: inactiveList.id }]
+      });
+
+      const { products, total } = await findPublicProducts({
+        category_id: hidden.categoryId,
+        include_out_of_stock: true
+      });
+
+      expect(products.map((p) => p.id)).not.toContain(hidden.id);
+      expect(total).toBe(0);
+    });
+
+    it('web: findPublicProductsByIds omite el producto sin tier', async () => {
+      const hidden = await createTestProduct({ tiers: [] });
+
+      expect(await findPublicProductsByIds([hidden.id])).toEqual([]);
+    });
+
+    it('bot: el producto sin lista del bot sigue listado', async () => {
+      const product = await createTestProduct({
+        tiers: [{ minQuantity: 1, botPriceListId: null }]
+      });
+
+      const { products } = await findPublicProducts(
+        { category_id: product.categoryId, include_out_of_stock: true },
+        { channel: 'bot' }
+      );
+
+      expect(products.map((p) => p.id)).toContain(product.id);
+    });
   });
 });

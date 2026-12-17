@@ -165,9 +165,9 @@ respuestas, en camelCase.
 
 ## 🗂️ Catalog
 
-| Method | Endpoint            | Auth | Description                                                            |
-| ------ | ------------------- | ---- | ---------------------------------------------------------------------- |
-| GET    | `/catalog/products` | ❌   | Catálogo público: productos activos con stock, precio y presentaciones |
+| Method | Endpoint            | Auth | Description                                                                                                            |
+| ------ | ------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/catalog/products` | ❌   | Catálogo público: productos activos con stock, precio y presentaciones (solo productos con lista de precio web activa) |
 
 ## 🛒 Cart
 
