@@ -1,17 +1,17 @@
 export interface CartItem {
   productId: string;
-  quantity: number; // number of bundles (or units if no tier)
-  priceListId?: string;
+  quantity: number; // number of bundles
+  priceListId?: string; // obligatorio al agregar; las líneas sin tier activo se descartan al leer
 }
 
 export interface CartItemWithProduct extends CartItem {
   name: string;
   slug: string;
   sku: string;
-  price: number; // precio efectivo de venta (tier unitario o cost_price)
+  price: number; // precio unitario del tier de la línea
   imageUrl: string | null;
   availableStock: number;
-  minQuantity: number; // bundle size (1 if no tier)
+  minQuantity: number; // bundle size
   unitPrice: number; // price per individual unit
   pricePerBundle: number; // unitPrice × minQuantity
   subtotal: number; // pricePerBundle × quantity (bundles)
@@ -33,7 +33,7 @@ export interface CartSummary {
 export interface AddToCartData {
   productId: string;
   quantity: number; // number of bundles
-  priceListId?: string;
+  priceListId: string;
 }
 
 export interface UpdateCartItemData {

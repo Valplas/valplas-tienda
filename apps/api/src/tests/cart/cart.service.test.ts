@@ -21,7 +21,8 @@ import {
 } from '../../modules/cart/cart.service.js';
 import * as cartRepository from '../../modules/cart/cart.repository.js';
 import type { TierInfo } from '../../modules/cart/cart.repository.js';
-import type { Cart } from '../../modules/cart/cart.types.js';
+import type { AddToCartData, Cart } from '../../modules/cart/cart.types.js';
+import { addToCartSchema } from '../../modules/cart/cart.validator.js';
 
 const PRODUCT_ID = 'prod-1';
 
@@ -37,7 +38,6 @@ function mockStock(availableStock: number) {
     name: 'Bolsa',
     slug: 'bolsa',
     sku: 'BOL-1',
-    price: 100,
     imageUrl: null,
     availableStock,
     unitLabel: 'caja',
@@ -119,13 +119,12 @@ describe('addToCart', () => {
     expect(result.cart.items).toHaveLength(2);
   });
 
-  it('producto sin lista: suma unidades en la línea sin priceListId', async () => {
+  it('addToCart sin priceListId → TIER_NOT_FOUND', async () => {
     mockStock(100);
-    const cart: Cart = { items: [{ productId: PRODUCT_ID, quantity: 2 }] };
 
-    const result = await addToCart(cart, { productId: PRODUCT_ID, quantity: 1 });
-
-    expect(result.cart.items).toEqual([{ productId: PRODUCT_ID, quantity: 3 }]);
+    await expect(
+      addToCart({ items: [] }, { productId: PRODUCT_ID, quantity: 1 } as AddToCartData)
+    ).rejects.toMatchObject({ code: 'TIER_NOT_FOUND' });
   });
 
   it('rechaza una lista que no es tier activo del producto', async () => {
@@ -177,6 +176,15 @@ describe('updateCartItem', () => {
     expect(result.cart.items).toEqual([
       { productId: PRODUCT_ID, quantity: 2, priceListId: 'pl-10' }
     ]);
+  });
+
+  it('updateCartItem de una línea sin tier activo → TIER_NOT_FOUND', async () => {
+    mockStock(100);
+    const cart: Cart = { items: [{ productId: PRODUCT_ID, quantity: 1, priceListId: 'pl-vieja' }] };
+
+    await expect(
+      updateCartItem(cart, PRODUCT_ID, { quantity: 2, priceListId: 'pl-vieja' })
+    ).rejects.toMatchObject({ code: 'TIER_NOT_FOUND' });
   });
 
   it('sin priceListId y con varias líneas del producto responde 404', async () => {
@@ -265,13 +273,49 @@ describe('getCartWithDetails', () => {
     });
   });
 
-  it('sin tier usa la presentación base', async () => {
+  it('getCartWithDetails descarta la línea vieja sin priceListId', async () => {
     mockStock(100);
-    const summary = await getCartWithDetails({ items: [{ productId: PRODUCT_ID, quantity: 1 }] });
+    const cart: Cart = {
+      items: [
+        { productId: PRODUCT_ID, quantity: 2 },
+        { productId: PRODUCT_ID, quantity: 1, priceListId: 'pl-unit' }
+      ]
+    };
 
-    expect(summary.items[0]).toMatchObject({
-      presentationLabel: 'Caja',
-      presentationContains: '100 unidades'
+    const summary = await getCartWithDetails(cart);
+
+    expect(summary.items).toHaveLength(1);
+    expect(summary.items[0].priceListId).toBe('pl-unit');
+    expect(summary.subtotal).toBe(100);
+  });
+
+  it('getCartWithDetails descarta la línea cuyo tier ya no está activo', async () => {
+    mockStock(100);
+    const cart: Cart = { items: [{ productId: PRODUCT_ID, quantity: 1, priceListId: 'pl-vieja' }] };
+
+    const summary = await getCartWithDetails(cart);
+
+    expect(summary.items).toEqual([]);
+    expect(summary.subtotal).toBe(0);
+  });
+
+  it('price de la línea es el precio unitario del tier', async () => {
+    mockStock(100);
+    const cart: Cart = { items: [{ productId: PRODUCT_ID, quantity: 1, priceListId: 'pl-10' }] };
+
+    const summary = await getCartWithDetails(cart);
+
+    expect(summary.items[0].price).toBe(80);
+  });
+});
+
+describe('addToCartSchema', () => {
+  it('addToCartSchema exige priceListId', () => {
+    const result = addToCartSchema.safeParse({
+      productId: '3f2b8c1e-5a4d-4e6f-9a7b-1c2d3e4f5a6b',
+      quantity: 1
     });
+
+    expect(result.success).toBe(false);
   });
 });
