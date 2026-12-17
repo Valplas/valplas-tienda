@@ -14,7 +14,6 @@ import {
   createTestShipping,
   createTestTier,
   deleteTestTiers,
-  getTestProduct,
   type TestTier
 } from '../helpers.js';
 
@@ -32,12 +31,12 @@ describe('paridad cotización / pedido', () => {
 
   it('web: quoteShipping con el subtotal del servidor == shipping_cost del pedido', async () => {
     shippingSettingsFake.setChannel('web', { price_per_km: 1700 });
-    const product = await getTestProduct(10);
+    const webTier = await createTestTier(10);
     const { order } = await orderDomain.createOrder(userId, {
       shipping_address_id: addressId,
       shipping_carrier_id: carrierId,
       payment_method: 'manual',
-      items: [{ product_id: product.id, quantity: 1 }]
+      items: [{ product_id: webTier.productId, price_list_id: webTier.priceListId, quantity: 1 }]
     });
 
     const address = (await addressRepository.findAddressById(addressId))!;

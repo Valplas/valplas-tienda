@@ -168,6 +168,22 @@ describe('findPublicProducts', () => {
       expect(total).toBe(1);
     });
 
+    it('web: con solo orden por precio (sin min_price) tampoco aparece', async () => {
+      const visible = await createTestProduct();
+      const hidden = await createTestProduct({ categoryId: visible.categoryId, tiers: [] });
+
+      const { products, total } = await findPublicProducts({
+        category_id: visible.categoryId,
+        include_out_of_stock: true,
+        sort: 'price_asc'
+      });
+
+      const ids = products.map((p) => p.id);
+      expect(ids).toContain(visible.id);
+      expect(ids).not.toContain(hidden.id);
+      expect(total).toBe(1);
+    });
+
     it('web: producto con su único tier en una lista inactiva queda oculto', async () => {
       const inactiveList = await createTestPriceList({ margin: 10, isActive: false });
       const hidden = await createTestProduct({
