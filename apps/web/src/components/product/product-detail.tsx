@@ -10,7 +10,6 @@ import { Product } from '@/types';
 import { ProductGallery } from './product-gallery';
 import { StockBadge } from './stock-badge';
 import { PriceTierSelector } from './price-tier-selector';
-import { formatPrice } from '@/lib/formatters';
 import { Separator } from '@/components/ui/separator';
 import {
   Breadcrumb,
@@ -87,15 +86,6 @@ export function ProductDetail({ product, className }: ProductDetailProps) {
             <p className="mt-2 text-sm text-muted-foreground">SKU: {product.sku}</p>
           </div>
 
-          {/* Price (shown only when no tiers) */}
-          {!hasTiers && (
-            <div className="space-y-1">
-              <div className="flex items-baseline gap-3">
-                <p className="text-2xl font-bold sm:text-3xl">{formatPrice(product.price)}</p>
-              </div>
-            </div>
-          )}
-
           {/* Stock */}
           <div>
             <StockBadge stock={product.availableStock} />
@@ -129,7 +119,7 @@ export function ProductDetail({ product, className }: ProductDetailProps) {
 
           <Separator />
 
-          {/* Presentation selector (every sale needs a price list) */}
+          {/* Presentaciones: toda venta exige lista web (sin tiers no hay precio ni compra) */}
           {hasTiers && (
             <PriceTierSelector
               productId={product.id}

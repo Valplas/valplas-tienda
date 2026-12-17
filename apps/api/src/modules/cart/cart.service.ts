@@ -92,10 +92,13 @@ function tierKey(line: CartLineRef): string | null {
   return line.priceListId ? `${line.productId}:${line.priceListId}` : null;
 }
 
-/** Unidades por bulto de la línea (1 si no tiene tier o el tier ya no está activo). */
+/**
+ * Unidades por bulto de la línea. 0 si no tiene tier activo: esas líneas obsoletas se descartan
+ * en getCartWithDetails, así que no ocupan stock.
+ */
 function bundleSizeOf(line: CartLineRef, tiersMap: Map<string, TierInfo>): number {
   const key = tierKey(line);
-  return (key && tiersMap.get(key)?.minQuantity) || 1;
+  return (key && tiersMap.get(key)?.minQuantity) || 0;
 }
 
 /** Tiers de todas las líneas con presentación del producto (+ extra), en un solo query. */

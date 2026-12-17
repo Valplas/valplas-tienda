@@ -119,6 +119,21 @@ describe('addToCart', () => {
     expect(result.cart.items).toHaveLength(2);
   });
 
+  it('una línea sin tier activo no ocupa stock', async () => {
+    mockStock(100);
+    const cart: Cart = {
+      items: [{ productId: PRODUCT_ID, quantity: 50, priceListId: 'pl-vieja' }]
+    };
+
+    const result = await addToCart(cart, {
+      productId: PRODUCT_ID,
+      quantity: 100,
+      priceListId: 'pl-unit'
+    });
+
+    expect(result.cart.items).toHaveLength(2);
+  });
+
   it('addToCart sin priceListId → TIER_NOT_FOUND', async () => {
     mockStock(100);
 

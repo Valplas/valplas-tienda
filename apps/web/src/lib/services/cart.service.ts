@@ -12,7 +12,7 @@ export interface CartItem {
   price?: number;
   imageUrl?: string | null;
   availableStock?: number;
-  minQuantity?: number; // bundle size (1 if no tier)
+  minQuantity?: number; // unidades por bulto (min_quantity del tier)
   unitPrice?: number; // price per individual unit
   pricePerBundle?: number; // unitPrice × minQuantity
   presentationLabel?: string; // ej. "Bulto", "Unidad"
