@@ -75,9 +75,9 @@ export interface CatalogFilters {
   limit?: number;
 }
 
-// Precio efectivo de venta: precio del tier unitario (menor min_quantity) o, en la web, si el
-// producto no tiene lista asignada, cost_price tal cual. El bot no tiene reemplazo: sin lista
-// del bot no hay precio (NULL). La columna de lista sale de un mapa fijo por canal, nunca de un
+// Precio efectivo de venta: precio del tier unitario (menor min_quantity). Sin lista activa del
+// canal no hay precio (NULL); en la web esos productos ni se listan (ver hasActiveTierSql), el
+// bot los lista sin precio. Nunca se cae a cost_price. La columna de lista sale de un mapa fijo por canal, nunca de un
 // valor recibido en un request.
 // Se calcula UNA vez por fila con LATERAL y se reutiliza (`ep.tier_price`) en SELECT, filtro y orden;
 // antes era un subquery correlacionado repetido hasta 3 veces por fila.
@@ -95,8 +95,22 @@ function priceLateral(channel: PriceChannel): string {
 ) ep ON true`;
 }
 
-function effectivePriceSql(channel: PriceChannel): string {
-  return channel === 'bot' ? 'ep.tier_price' : 'COALESCE(ep.tier_price, p.cost_price)';
+function effectivePriceSql(_channel: PriceChannel): string {
+  return 'ep.tier_price';
+}
+
+// Condicion autocontenida (no depende del LATERAL `ep`): el producto tiene al menos un tier
+// activo con lista activa del canal. La web exige esto para mostrar un producto.
+function hasActiveTierSql(channel: PriceChannel): string {
+  return `EXISTS (
+  SELECT 1
+  FROM product_price_tiers ppt
+  JOIN price_lists pl ON pl.id = ppt.${PRICE_LIST_COLUMN[channel]}
+  WHERE ppt.product_id = p.id
+    AND ppt.is_active = true
+    AND pl.is_active = true
+    AND pl.deleted_at IS NULL
+)`;
 }
 
 // Mapea la opción de orden a su cláusula SQL. Whitelist estricta: evita
@@ -196,6 +210,7 @@ export async function findPublicProducts(
   const channel = options.channel ?? 'web';
   const effectivePrice = effectivePriceSql(channel);
   const conditions: string[] = ['p.deleted_at IS NULL', 'p.is_active = true'];
+  if (channel === 'web') conditions.push(hasActiveTierSql('web'));
   if (!include_out_of_stock) {
     conditions.push('(p.stock - p.reserved_stock) > 0');
   }
@@ -443,7 +458,9 @@ export async function findPublicProductsByIds(
         ORDER BY pi.display_order ASC
         LIMIT 1
       ) img ON true
-      WHERE p.id = ANY($1) AND p.deleted_at IS NULL AND p.is_active = true`,
+      WHERE p.id = ANY($1) AND p.deleted_at IS NULL AND p.is_active = true${
+        channel === 'web' ? ` AND ${hasActiveTierSql('web')}` : ''
+      }`,
       [productIds]
     ),
     getActiveTiersByProductIds(productIds, channel),

@@ -194,6 +194,14 @@ describe('findPublicProducts: búsqueda', () => {
     expect(result.search_mode).toBeNull();
   });
 
+  it('web: la búsqueda no devuelve productos sin tier web', async () => {
+    // Nombre = solo el token aleatorio: el modo relajado no puede traer productos reales
+    const hidden = await createTestProduct({ name: lettersSuffix(), tiers: [] });
+    const result = await findPublicProducts({ search: hidden.name, limit: 100 });
+    expect(result.total).toBe(0);
+    expect(idsOf(result)).not.toContain(hidden.id);
+  });
+
   it('encuentra por tag del producto', async () => {
     const product = await createTestProduct({
       name: `Bolsa Residuos ${lettersSuffix()}`,

@@ -2,7 +2,7 @@
 //
 // El detalle público de producto (GET /api/products/slug/:slug) nunca debe
 // exponer cost_price: el precio de venta se calcula en el server y viaja
-// como `price` (tier de menor cantidad mínima, o costo si no hay lista).
+// como `price` (tier de menor cantidad mínima; sin tier web el producto no existe).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Request, Response, NextFunction } from 'express';
@@ -38,7 +38,9 @@ function buildProduct(overrides: Partial<ProductWithDetails> = {}): ProductWithD
     isFeatured: false,
     isActive: true,
     images: [],
-    priceTiers: [],
+    priceTiers: [
+      { priceListId: 'pl-default', priceListName: 'Default', minQuantity: 1, unitPrice: 150 }
+    ],
     ...overrides
   } as unknown as ProductWithDetails;
 }
@@ -118,10 +120,10 @@ describe('toPublicProduct', () => {
     expect(toPublicProduct(buildProduct()).unit).toBeNull();
   });
 
-  it('price cae a costPrice cuando el producto no tiene lista asignada', () => {
-    const result = toPublicProduct(buildProduct({ costPrice: 100, priceTiers: [] }));
-
-    expect(result.price).toBe(100);
+  it('sin tiers web → PRODUCT_NOT_FOUND', () => {
+    expect(() => toPublicProduct(buildProduct({ costPrice: 100, priceTiers: [] }))).toThrow(
+      expect.objectContaining({ code: 'PRODUCT_NOT_FOUND' })
+    );
   });
 });
 

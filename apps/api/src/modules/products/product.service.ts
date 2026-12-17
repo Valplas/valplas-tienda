@@ -39,7 +39,13 @@ export function toPublicProduct(
   attributes: ProductAttributeView[] = []
 ): PublicProduct {
   // `attributes` del detalle admin trae ids internos: se reemplaza por la vista pública
-  const { costPrice, priceTiers, attributes: _adminAttributes, tags: _tags, ...rest } = product;
+  const {
+    costPrice: _costPrice,
+    priceTiers,
+    attributes: _adminAttributes,
+    tags: _tags,
+    ...rest
+  } = product;
   const salesUnit = {
     label: product.unitLabel ?? null,
     contentQuantity:
@@ -66,12 +72,17 @@ export function toPublicProduct(
     description: view.description
   }));
 
+  // Sin tier web activo el producto no se vende por la web: no existe para el publico
+  if (publicTiers.length === 0) {
+    throw new AppError('PRODUCT_NOT_FOUND', 'Producto no encontrado', 404);
+  }
+
   return {
     ...rest,
     unit: toPublicUnit(salesUnit),
     attributes,
     priceTiers: publicTiers,
-    price: publicTiers[0]?.unitPrice ?? costPrice
+    price: publicTiers[0].unitPrice
   };
 }
 
