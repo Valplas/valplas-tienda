@@ -404,6 +404,7 @@ user_addresses (
 3. **Ordenar siempre por `final_price`**, no `base_price`
 4. Función DB: `get_product_final_price(product_id, quantity)`
 5. IVA opcional, configurable en settings
+6. Web: sin lista de precio web activa el producto no se muestra ni se vende (nunca a costo)
 
 ### Autenticación (MVP)
 
