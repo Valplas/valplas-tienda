@@ -1,7 +1,7 @@
 // apps/api/src/tests/shipments/shipment.domain.test.ts
 //
-// Dominio de envíos Andreani: preview, alta (pre-envío), cancelación, refresh y etiqueta.
-// DB real; el cliente de Andreani y su config se reemplazan por fakes.
+// Dominio de envíos con el adapter de Andreani: preview, alta (pre-envío), cancelación,
+// refresh y etiqueta. DB real; el cliente de Andreani y su config se reemplazan por fakes.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -65,7 +65,9 @@ import type {
 } from '../../infrastructure/external/andreani/types.js';
 import { createTestUser, createTestShipping, uniqueSuffix } from '../helpers.js';
 import { ingestEvents } from '../../modules/shipments/shipment-ingest.js';
+import { requestingGiveUpMessage } from '../../modules/shipments/shipment-lifecycle.js';
 import * as domain from '../../modules/shipments/shipment.domain.js';
+import { toAndreaniOutcome } from '../../modules/shipments/carriers/andreani/adapter.js';
 
 const TRACKING = '360000101651699';
 const GROUP = 'API0000000428931';
@@ -166,7 +168,14 @@ async function getOrderRow(id: string) {
   return r.rows[0];
 }
 
-const homeInput = { serviceType: 'home_delivery' as const };
+const field = (p: { fields: { key: string; value: string | null }[] }, key: string) =>
+  p.fields.find((f) => f.key === key)?.value;
+
+async function setAndreaniAdminSwitch(on: boolean) {
+  await query("UPDATE shipping_carriers SET is_active = $1 WHERE code = 'andreani'", [on]);
+}
+
+const homeInput = { carrier: 'andreani', serviceType: 'home_delivery' as const };
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -247,7 +256,7 @@ describe('createForOrder', () => {
     });
     const s = await domain.createForOrder(
       orderId,
-      { serviceType: 'branch_pickup', branchId: '99' },
+      { carrier: 'andreani', serviceType: 'branch_pickup', branchId: '99' },
       null
     );
     expect(s.status).toBe('pending');
@@ -258,7 +267,11 @@ describe('createForOrder', () => {
   it('invalid branch -> SHIPMENT_BRANCH_INVALID', async () => {
     const { orderId } = await createOrder();
     await expect(
-      domain.createForOrder(orderId, { serviceType: 'branch_pickup', branchId: 'nope' }, null)
+      domain.createForOrder(
+        orderId,
+        { carrier: 'andreani', serviceType: 'branch_pickup', branchId: 'nope' },
+        null
+      )
     ).rejects.toMatchObject({ code: 'SHIPMENT_BRANCH_INVALID', statusCode: 422 });
   });
 
@@ -304,7 +317,7 @@ describe('createForOrder', () => {
     expect(s.next_poll_at).not.toBeNull();
     expect((await getOrderRow(orderId)).status).toBe('processing');
 
-    const resolved = await domain.applyCreateResult(s.id, { httpStatus: 208, body: body() });
+    const resolved = await domain.applyCreateResult(s.id, toAndreaniOutcome(body()));
     expect(resolved.status).toBe('pending');
     expect(resolved.tracking_number).toBe(TRACKING);
     expect((await getOrderRow(orderId)).status).toBe('ready_to_ship');
@@ -321,17 +334,54 @@ describe('createForOrder', () => {
       statusCode: 422,
       details: ['ALFA', 'BETA']
     });
-    const s = await domain.createForOrder(orderId, { ...homeInput, localidad: 'BETA' }, null);
+    const s = await domain.createForOrder(
+      orderId,
+      { ...homeInput, fields: { localidad: 'BETA' } },
+      null
+    );
     expect(s.localidad).toBe('BETA');
   });
 
-  it('ANDREANI_DISABLED when integration is off', async () => {
+  it('CARRIER_DISABLED (env_disabled) when ANDREANI_MODE is disabled', async () => {
     const { orderId } = await createOrder();
     state.enabled = false;
     await expect(domain.createForOrder(orderId, homeInput, null)).rejects.toMatchObject({
-      code: 'ANDREANI_DISABLED',
-      statusCode: 503
+      code: 'CARRIER_DISABLED',
+      statusCode: 409,
+      details: { carrier: 'andreani', reason: 'env_disabled' }
     });
+    expect(client.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('CARRIER_DISABLED (admin_disabled) when the admin switch is off', async () => {
+    const { orderId } = await createOrder();
+    await setAndreaniAdminSwitch(false);
+    try {
+      await expect(domain.createForOrder(orderId, homeInput, null)).rejects.toMatchObject({
+        code: 'CARRIER_DISABLED',
+        statusCode: 409,
+        details: { carrier: 'andreani', reason: 'admin_disabled' }
+      });
+      await expect(domain.previewForOrder(orderId, { carrier: 'andreani' })).rejects.toMatchObject({
+        code: 'CARRIER_DISABLED'
+      });
+    } finally {
+      await setAndreaniAdminSwitch(true);
+    }
+    expect(client.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('unknown carrier -> CARRIER_NOT_INTEGRATED (404)', async () => {
+    const { orderId } = await createOrder();
+    await expect(
+      domain.createForOrder(orderId, { ...homeInput, carrier: 'flete_valplas' }, null)
+    ).rejects.toMatchObject({ code: 'CARRIER_NOT_INTEGRATED', statusCode: 404 });
+  });
+
+  it('writes carrier_code explicitly', async () => {
+    const { orderId } = await createOrder();
+    const s = await domain.createForOrder(orderId, homeInput, null);
+    expect(s.carrier_code).toBe('andreani');
   });
 
   it('rejected pre-envio on create -> rejected, order not advanced', async () => {
@@ -468,28 +518,31 @@ describe('previewForOrder', () => {
     originalWeight = w.rows[0].weight;
     await query('UPDATE products SET weight = NULL WHERE id = $1', [productId]);
 
-    const p = await domain.previewForOrder(orderId);
+    const p = await domain.previewForOrder(orderId, { carrier: 'andreani' });
     expect(p.warnings.length).toBeGreaterThan(0);
     expect(p.canCreate).toBe(true);
     expect(p.serviceType).toBe('home_delivery');
-    expect(p.contract).toBe('C-HOME');
-    expect(p.channel).toBe('B2C');
-    expect(p.localidad.resolved).toBe('CIUDAD AUTONOMA BUENOS AIRES');
+    expect(field(p, 'contract')).toBe('C-HOME');
+    expect(field(p, 'channel')).toBe('B2C');
+    expect(field(p, 'localidad')).toBe('CIUDAD AUTONOMA BUENOS AIRES');
     expect(p.packages).toHaveLength(1);
+    expect(p.carrier).toMatchObject({ code: 'andreani', name: 'Andreani' });
+    expect(p.carrier.capabilities.asyncCancel).toBe(true);
   });
 
-  it('ANDREANI_MODE disabled -> canCreate false with blockReason', async () => {
+  it('ANDREANI_MODE disabled -> CARRIER_DISABLED', async () => {
     const { orderId } = await createOrder();
     state.enabled = false;
-    const p = await domain.previewForOrder(orderId);
-    expect(p.canCreate).toBe(false);
-    expect(p.blockReason).toMatch(/deshabilitad/i);
+    await expect(domain.previewForOrder(orderId, { carrier: 'andreani' })).rejects.toMatchObject({
+      code: 'CARRIER_DISABLED',
+      details: { reason: 'env_disabled' }
+    });
   });
 
   it('existing active shipment blocks creation', async () => {
     const { orderId } = await createOrder();
     await domain.createForOrder(orderId, homeInput, null);
-    const p = await domain.previewForOrder(orderId);
+    const p = await domain.previewForOrder(orderId, { carrier: 'andreani' });
     expect(p.canCreate).toBe(false);
     expect(p.blockReason).toBeTruthy();
   });
@@ -498,19 +551,23 @@ describe('previewForOrder', () => {
 describe('previewForOrder service selection', () => {
   it('address-less order: default blocks, branch_pickup + branch_id allows', async () => {
     const { orderId } = await createOrder({ admin: true, address: false });
-    const def = await domain.previewForOrder(orderId);
+    const def = await domain.previewForOrder(orderId, { carrier: 'andreani' });
     expect(def.canCreate).toBe(false);
     expect(def.blockReason).toMatch(/sucursal/i);
 
     const p = await domain.previewForOrder(orderId, {
+      carrier: 'andreani',
       serviceType: 'branch_pickup',
       branchId: '99'
     });
     expect(p.canCreate).toBe(true);
     expect(p.destinationBranch?.id).toBe('99');
-    expect(p.contract).toBe('C-BRANCH');
+    expect(field(p, 'contract')).toBe('C-BRANCH');
 
-    const none = await domain.previewForOrder(orderId, { serviceType: 'branch_pickup' });
+    const none = await domain.previewForOrder(orderId, {
+      carrier: 'andreani',
+      serviceType: 'branch_pickup'
+    });
     expect(none.canCreate).toBe(false);
     expect(none.blockReason).toBe('Elegí una sucursal Andreani');
   });
@@ -534,7 +591,7 @@ describe('createForOrder lease', () => {
 
 describe('listPickupBranches', () => {
   it('returns branches for the postcode', async () => {
-    const list = await domain.listPickupBranches('1043', 5);
+    const list = await domain.listPickupBranches('andreani', '1043', 5);
     expect(list).toHaveLength(1);
     expect(list[0].id).toBe('99');
   });
@@ -558,9 +615,7 @@ describe('stuck requesting / cancelling (give-up and discard)', () => {
     client.createOrder.mockRejectedValueOnce(new AndreaniError('TIMEOUT', 'timeout'));
     const out = await domain.refreshShipment(shipment.id);
     expect(out.status).toBe('error');
-    expect(out.error_message).toBe(
-      'Andreani no confirmó el alta tras varios intentos; verificá en el portal de Andreani antes de reintentar'
-    );
+    expect(out.error_message).toBe(requestingGiveUpMessage('Andreani'));
     expect(out.next_poll_at).toBeNull();
     expect((await getOrderRow(orderId)).status).toBe('processing');
   });
@@ -660,6 +715,9 @@ describe('toAdminView (admin endpoint responses)', () => {
     expect(view).not.toHaveProperty('request_payload');
     expect(view).not.toHaveProperty('raw_response');
     expect(view).toHaveProperty('tracking_url');
+    expect(view.carrier_code).toBe('andreani');
+    expect(view.carrier_name).toBe('Andreani');
+    expect(view.carrier_capabilities).toMatchObject({ labels: true, asyncCancel: true });
     expect(view.events).toEqual([]);
   });
 });
@@ -671,16 +729,20 @@ describe('ineligible destination branch', () => {
     ]);
     const { orderId } = await createOrder();
     await expect(
-      domain.createForOrder(orderId, { serviceType: 'branch_pickup', branchId: '99' }, null)
+      domain.createForOrder(
+        orderId,
+        { carrier: 'andreani', serviceType: 'branch_pickup', branchId: '99' },
+        null
+      )
     ).rejects.toMatchObject({ code: 'SHIPMENT_BRANCH_INVALID', statusCode: 422 });
   });
 });
 
-describe('andreani_state truncation', () => {
+describe('carrier_state truncation', () => {
   it('a long state is cut to 100 chars instead of failing the update', async () => {
     const { orderId } = await createOrder();
     const s = await domain.createForOrder(orderId, homeInput, null);
-    const out = await domain.applyCreateResult(s.id, accepted('x'.repeat(300)));
-    expect(out.andreani_state).toHaveLength(100);
+    const out = await domain.applyCreateResult(s.id, toAndreaniOutcome(body('x'.repeat(300))));
+    expect(out.carrier_state).toHaveLength(100);
   });
 });

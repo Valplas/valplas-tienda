@@ -132,12 +132,11 @@ import { scheduleTokenCleanup } from './infrastructure/jobs/cleanup-tokens.job.j
 import { scheduleStaleOrderCancellation } from './infrastructure/jobs/cancel-stale-orders.job.js';
 import { scheduleStagedImageCleanup } from './infrastructure/jobs/cleanup-staged-images.job.js';
 import { scheduleBotWebhookDelivery } from './infrastructure/jobs/deliver-bot-webhooks.job.js';
-import { scheduleAndreaniTracking } from './infrastructure/jobs/andreani-tracking.job.js';
 import {
-  getAndreaniConfig,
-  andreaniConfigWarnings,
-  validateAndreaniConfig
-} from './infrastructure/external/andreani/config.js';
+  scheduleShipmentTracking,
+  shipmentsPollCron
+} from './infrastructure/jobs/shipment-tracking.job.js';
+import { validateAllCarrierConfigs } from './modules/shipments/carriers/registry.js';
 import { pool } from './infrastructure/database/client.js';
 import type { ScheduledTask } from 'node-cron';
 
@@ -193,15 +192,15 @@ app.use((req, res) => {
   });
 });
 
-// Validar la config de Andreani antes de programar jobs (falla rápido: mock en producción,
-// credenciales faltantes en qa/prod). En modo 'disabled' no devuelve problemas.
-for (const warning of andreaniConfigWarnings(getAndreaniConfig(), env.IS_PRODUCTION)) {
-  console.warn(`⚠️ Config Andreani: ${warning}`);
+// Validar la config de cada transportista antes de programar jobs (falla rápido: mock en
+// producción, credenciales faltantes). En modo 'disabled' no devuelven problemas.
+const carrierConfig = validateAllCarrierConfigs(env.IS_PRODUCTION);
+for (const warning of carrierConfig.warnings) {
+  console.warn(`⚠️ Config de envíos: ${warning}`);
 }
-const andreaniProblems = validateAndreaniConfig(getAndreaniConfig(), env.IS_PRODUCTION);
-if (andreaniProblems.length > 0) {
-  for (const problem of andreaniProblems) console.error(`❌ Config Andreani: ${problem}`);
-  throw new Error(`Configuración de Andreani inválida: ${andreaniProblems.join('; ')}`);
+if (carrierConfig.errors.length > 0) {
+  for (const problem of carrierConfig.errors) console.error(`❌ Config de envíos: ${problem}`);
+  throw new Error(`Configuración de envíos inválida: ${carrierConfig.errors.join('; ')}`);
 }
 
 // Programar jobs en background (se guardan para detenerlos en el shutdown)
@@ -214,10 +213,10 @@ scheduledTasks.push(scheduleStagedImageCleanup());
 console.log('🕒 Job programado: limpieza de imágenes en staging abandonadas (06:30 UTC)');
 scheduledTasks.push(...scheduleBotWebhookDelivery());
 console.log('🕒 Job programado: webhooks al bot de WhatsApp cada 15s');
-const andreaniTrackingTask = scheduleAndreaniTracking();
-if (andreaniTrackingTask) {
-  scheduledTasks.push(andreaniTrackingTask);
-  console.log(`🕒 Job programado: tracking de Andreani (${getAndreaniConfig().pollCron})`);
+const shipmentTrackingTask = scheduleShipmentTracking();
+if (shipmentTrackingTask) {
+  scheduledTasks.push(shipmentTrackingTask);
+  console.log(`🕒 Job programado: tracking de envíos (${shipmentsPollCron()})`);
 }
 
 // Iniciar servidor

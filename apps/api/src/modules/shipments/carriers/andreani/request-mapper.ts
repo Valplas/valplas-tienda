@@ -1,15 +1,19 @@
 // Mapea un envío de Valplas al request de POST /v2/ordenes-de-envio de Andreani. Función pura.
 
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import type { AndreaniConfig } from '../../infrastructure/external/andreani/config.js';
-import type { BranchSnapshot } from '../../infrastructure/external/andreani/branches.js';
+import type { AndreaniConfig } from '../../../../infrastructure/external/andreani/config.js';
 import type {
   AndreaniAddress,
   AndreaniCreateOrderRequest,
   AndreaniParcel,
   AndreaniPerson
-} from '../../infrastructure/external/andreani/types.js';
-import type { ServiceType, ShipmentChannel, ShipmentPackage } from './shipment.types.js';
+} from '../../../../infrastructure/external/andreani/types.js';
+import { toArgentineNationalPhone } from '../../phone.js';
+import type {
+  BranchSnapshot,
+  ServiceType,
+  ShipmentChannel,
+  ShipmentPackage
+} from '../../shipment.types.js';
 
 export interface CreateOrderRequestContext {
   shipmentId: string;
@@ -39,15 +43,8 @@ export interface CreateOrderRequestContext {
 
 const MAX_NAME = 40;
 
-/** Número nacional argentino (solo dígitos, sin el 9 de móvil) o null si no es un número AR válido. */
-export function toAndreaniPhone(e164: string | null): string | null {
-  if (!e164) return null;
-  const parsed = parsePhoneNumberFromString(e164);
-  if (!parsed || parsed.country !== 'AR') return null;
-  let national = String(parsed.nationalNumber).replace(/\D/g, '');
-  if (national.length === 11 && national.startsWith('9')) national = national.slice(1);
-  return national.length > 0 && national.length <= 15 ? national : null;
-}
+/** Andreani pide el número nacional (solo dígitos, sin el 9 de móvil). */
+export const toAndreaniPhone = toArgentineNationalPhone;
 
 /** Últimos 12 dígitos del número de pedido (rellenado con 0 a la izquierda) + 'R'. */
 export function remitoNumberFor(orderNumber: string): string {

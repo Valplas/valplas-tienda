@@ -4,7 +4,7 @@ export const SHIPMENT_STATUS_LABELS: Record<ShipmentStatus, string> = {
   requesting: 'Generando envío',
   pending: 'Pre-envío solicitado',
   created: 'Etiqueta lista',
-  rejected: 'Rechazado por Andreani',
+  rejected: 'Rechazado por el transportista',
   in_transit: 'En camino',
   out_for_delivery: 'En distribución',
   ready_for_pickup: 'Listo para retirar en sucursal',

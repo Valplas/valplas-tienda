@@ -113,6 +113,10 @@ export const env = {
   // Google Maps (Geocoding + Routes) para el envío por distancia.
   GOOGLE_MAPS_API_KEY: getEnv('GOOGLE_MAPS_API_KEY', ''),
 
+  // Envíos tercerizados (todos los transportistas). Cron del job de tracking; vacío = usa
+  // ANDREANI_POLL_CRON (compatibilidad) y si no, cada 15 minutos.
+  SHIPMENTS_POLL_CRON: getEnv('SHIPMENTS_POLL_CRON', ''),
+
   // Andreani (envíos). ANDREANI_MODE: disabled | mock | qa | prod. disabled = integración apagada;
   // mock = simulador local (rechazado en producción); qa/prod = API real (exigen credenciales).
   ANDREANI_MODE: getEnv('ANDREANI_MODE', 'disabled'),

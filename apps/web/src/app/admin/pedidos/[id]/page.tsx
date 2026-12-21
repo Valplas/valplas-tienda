@@ -31,7 +31,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle
 } from '@/components/ui/alert-dialog';
-import { AndreaniShipmentCard } from '@/components/admin/andreani-shipment-card';
+import { CarrierShipmentCard } from '@/components/admin/carrier-shipment-card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowLeft, Package, Pencil, Printer, User, MapPin, CreditCard, Truck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -174,7 +174,7 @@ export default function PedidoDetailPage({
         </Card>
       )}
 
-      <AndreaniShipmentCard order={order} onChanged={loadOrder} />
+      <CarrierShipmentCard order={order} onChanged={loadOrder} />
 
       <div className="grid gap-6 md:grid-cols-2">
         {/* Customer Info */}

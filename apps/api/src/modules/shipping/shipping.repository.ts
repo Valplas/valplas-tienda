@@ -52,6 +52,36 @@ export async function findAllCarriers(params: {
   };
 }
 
+/** Columnas que puede ver cualquiera (sin config ni flags internos). */
+export interface PublicShippingCarrier {
+  id: string;
+  name: string;
+  code: string;
+  logo_url: string | null;
+}
+
+/**
+ * Listado público: solo transportistas propios activos. Los externos (Andreani, Correo
+ * Argentino...) se operan desde el backoffice y no se exponen mientras no estén en el checkout.
+ */
+export async function findPublicCarriers(params: {
+  page: number;
+  limit: number;
+}): Promise<{ carriers: PublicShippingCarrier[]; total: number }> {
+  const where = 'deleted_at IS NULL AND is_active = true AND is_external = false';
+  const [count, rows] = await Promise.all([
+    query<{ count: string }>(`SELECT COUNT(*) AS count FROM shipping_carriers WHERE ${where}`),
+    query<PublicShippingCarrier>(
+      `SELECT id, name, code, logo_url FROM shipping_carriers
+       WHERE ${where}
+       ORDER BY name ASC
+       LIMIT $1 OFFSET $2`,
+      [params.limit, (params.page - 1) * params.limit]
+    )
+  ]);
+  return { carriers: rows.rows, total: parseInt(count.rows[0].count, 10) };
+}
+
 export async function findCarrierById(id: string): Promise<ShippingCarrier | null> {
   const result = await query<ShippingCarrier>(
     'SELECT * FROM shipping_carriers WHERE id = $1 AND deleted_at IS NULL',

@@ -28,6 +28,18 @@ export async function getAllCarriers(req: Request, res: Response, next: NextFunc
   }
 }
 
+/** Público: solo transportistas propios activos, columnas públicas (ignora is_active). */
+export async function getPublicCarriers(req: Request, res: Response, next: NextFunction) {
+  try {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+    const result = await shippingDomain.getPublicCarriers({ page, limit });
+    return res.json(ApiResponse.paginated(result.carriers, page, limit, result.total));
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function getCarrierById(req: Request, res: Response, next: NextFunction) {
   try {
     const carrier = await shippingDomain.getCarrierById(req.params.id as string as string);

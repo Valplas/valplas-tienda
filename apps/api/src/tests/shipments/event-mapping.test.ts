@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
-  deriveShipmentStatus,
-  mapEvent,
-  orderTargetFor,
+  deriveShipmentStatus as deriveGeneric,
+  orderTargetFor
+} from '../../modules/shipments/event-mapping.js';
+import {
+  mapAndreaniEvent as mapEvent,
   parseAndreaniDate,
   pushToEventInput,
   traceToEventInput
-} from '../../modules/shipments/event-mapping.js';
+} from '../../modules/shipments/carriers/andreani/events.js';
 import type { ServiceType, ShipmentStatus } from '../../modules/shipments/shipment.types.js';
+
+const deriveShipmentStatus = (
+  events: Parameters<typeof deriveGeneric>[0],
+  serviceType: ServiceType,
+  fallback: ShipmentStatus
+) => deriveGeneric(events, serviceType, fallback, mapEvent);
 
 type Row = [string, string | null, string | null, ServiceType, ShipmentStatus | null];
 

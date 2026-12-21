@@ -4,6 +4,7 @@ import type { Request, Response, NextFunction } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { ApiResponseBuilder as ApiResponse } from '../../shared/utils/api-response.js';
 import * as shipmentDomain from './shipment.domain.js';
+import { listIntegrations, setCarrierAdminEnabled } from './carriers/availability.js';
 import type { ServiceType } from './shipment.types.js';
 import type { CreateShipmentBody } from './shipment.validators.js';
 
@@ -12,13 +13,18 @@ const MAX_BRANCH_LIMIT = 50;
 
 export async function preview(req: Request, res: Response, next: NextFunction) {
   try {
-    const { service_type, branch_id } = req.query as {
+    const { carrier, service_type, branch_id, carrier_fields } = req.query as {
+      carrier: string;
       service_type?: ServiceType;
       branch_id?: string;
+      carrier_fields?: string;
     };
     const data = await shipmentDomain.previewForOrder(req.params.orderId as string, {
+      carrier,
       serviceType: service_type,
-      branchId: branch_id
+      branchId: branch_id,
+      // Ya validado por previewQuerySchema
+      fields: carrier_fields ? (JSON.parse(carrier_fields) as Record<string, string>) : undefined
     });
     return res.json(ApiResponse.success(data));
   } catch (error) {
@@ -33,9 +39,10 @@ export async function create(req: Request, res: Response, next: NextFunction) {
     const shipment = await shipmentDomain.createForOrder(
       req.params.orderId as string,
       {
+        carrier: body.carrier,
         serviceType: body.service_type,
         branchId: body.branch_id,
-        localidad: body.localidad,
+        fields: body.carrier_fields,
         packages: body.packages?.map((p) => ({
           kilos: p.kilos,
           volumeCm3: p.volume_cm3,
@@ -46,7 +53,7 @@ export async function create(req: Request, res: Response, next: NextFunction) {
       },
       actor.userId
     );
-    // 202: el pedido a Andreani quedó pendiente de confirmación (timeout / error transitorio)
+    // 202: el alta quedó pendiente de confirmación del correo (timeout / error transitorio)
     return res
       .status(shipment.status === 'requesting' ? 202 : 201)
       .json(ApiResponse.success(await shipmentDomain.toAdminView(shipment)));
@@ -82,8 +89,35 @@ export async function discard(req: Request, res: Response, next: NextFunction) {
   }
 }
 
-export function config(_req: Request, res: Response) {
-  return res.json(ApiResponse.success(shipmentDomain.getIntegrationConfig()));
+export async function config(_req: Request, res: Response, next: NextFunction) {
+  try {
+    return res.json(ApiResponse.success(await shipmentDomain.getIntegrationConfig()));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function integrations(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { active } = req.query as { active?: 'true' | 'false' };
+    const data = await listIntegrations({
+      active: active === undefined ? undefined : active === 'true'
+    });
+    return res.json(ApiResponse.success(data));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function setIntegration(req: Request, res: Response, next: NextFunction) {
+  try {
+    const actor = req.user as AuthenticatedUser;
+    const { enabled } = req.body as { enabled: boolean };
+    const data = await setCarrierAdminEnabled(req.params.code as string, enabled, actor.userId);
+    return res.json(ApiResponse.success(data));
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function label(req: Request, res: Response, next: NextFunction) {
@@ -102,11 +136,19 @@ export async function label(req: Request, res: Response, next: NextFunction) {
 
 export async function branches(req: Request, res: Response, next: NextFunction) {
   try {
-    const { postcode, limit } = req.body as { postcode: string; limit?: number | string };
+    const { carrier, postcode, limit } = req.body as {
+      carrier: string;
+      postcode: string;
+      limit?: number | string;
+    };
     // validate() no escribe los valores parseados: los defaults se aplican acá.
     const parsed = limit ? Number(limit) : DEFAULT_BRANCH_LIMIT;
     const effective = Math.min(Math.max(parsed, 1), MAX_BRANCH_LIMIT);
-    const data = await shipmentDomain.listPickupBranches(postcode.trim(), effective);
+    const data = await shipmentDomain.listPickupBranches(
+      carrier.trim(),
+      postcode.trim(),
+      effective
+    );
     return res.json(ApiResponse.paginated(data, { limit: effective, hasMore: false }));
   } catch (error) {
     next(error);

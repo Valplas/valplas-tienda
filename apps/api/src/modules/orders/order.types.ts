@@ -3,7 +3,7 @@
 import type { UserAddress } from '../addresses/address.types.js';
 import type { ShippingCarrier } from '../shipping/shipping.types.js';
 import type { User } from '../users/user.types.js';
-import type { BranchSnapshot } from '../../infrastructure/external/andreani/branches.js';
+import type { BranchSnapshot } from '../shipments/shipment.types.js';
 import type { ShipmentWithEvents } from '../shipments/shipment.types.js';
 import type { AdminShipmentView, CustomerShipmentView } from '../shipments/shipment.view.js';
 

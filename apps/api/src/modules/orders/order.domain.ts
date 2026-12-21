@@ -107,7 +107,7 @@ function toOrderDetailView(order: OrderWithDetails, isAdmin: boolean): OrderDeta
 }
 
 const SHIPMENT_ACTIVE_CANCEL_MESSAGE =
-  'El pedido tiene un envío activo con Andreani. Cancelá el envío antes de cancelar el pedido.';
+  'El pedido tiene un envío activo con el transportista. Cancelá el envío antes de cancelar el pedido.';
 
 /** Bloquea la operación sobre el pedido si hay un envío activo con el correo. */
 export async function assertNoBlockingShipment(
@@ -321,7 +321,7 @@ export async function updateOrderStatus(
   if (order.status === 'ready_to_ship' && data.status === 'processing') {
     await assertNoBlockingShipment(
       orderId,
-      'El pedido tiene un envío activo con Andreani. Cancelá o descartá el envío antes de volver el pedido a "En proceso".'
+      'El pedido tiene un envío activo con el transportista. Cancelá o descartá el envío antes de volver el pedido a "En proceso".'
     );
   }
 
@@ -664,7 +664,7 @@ export async function updateAdminOrder(
   }
   await assertNoBlockingShipment(
     orderId,
-    'El pedido tiene un envío activo con Andreani. Cancelá o descartá el envío antes de editar el pedido.'
+    'El pedido tiene un envío activo con el transportista. Cancelá o descartá el envío antes de editar el pedido.'
   );
 
   // Validate address belongs to the order's user and is active. Sin chequeo de zona: los
@@ -719,7 +719,7 @@ export async function updateAdminOrder(
       !sameShippingSnapshot(snapshot, order) ||
       pointChanged);
 
-  // Carrier externo (ej: Andreani): el envío ya está generado con esa dirección
+  // Carrier externo (ej: Andreani, Correo Argentino): el envío ya está generado con esa dirección
   const carrier = order.shipping_carrier_id
     ? await shippingRepository.findCarrierById(order.shipping_carrier_id)
     : null;

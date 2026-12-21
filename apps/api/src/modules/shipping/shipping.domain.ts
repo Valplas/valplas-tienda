@@ -19,6 +19,10 @@ export async function getAllCarriers(params: { page: number; limit: number; is_a
   return shippingRepository.findAllCarriers(params);
 }
 
+export async function getPublicCarriers(params: { page: number; limit: number }) {
+  return shippingRepository.findPublicCarriers(params);
+}
+
 export async function getCarrierById(id: string): Promise<ShippingCarrier> {
   const carrier = await shippingRepository.findCarrierById(id);
   if (!carrier) {

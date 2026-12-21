@@ -24,7 +24,8 @@ async function createOrder(userId: string, status: OrderStatus): Promise<string>
 
 async function insertShipment(orderId: string, status: string): Promise<string> {
   const r = await query<{ id: string }>(
-    `INSERT INTO shipments (order_id, service_type, status) VALUES ($1, 'home_delivery', $2)
+    `INSERT INTO shipments (order_id, carrier_code, service_type, status)
+     VALUES ($1, 'andreani', 'home_delivery', $2)
      RETURNING id`,
     [orderId, status]
   );
@@ -64,7 +65,7 @@ describe('cancel vs shipment creation', () => {
       await client.query('SELECT id FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
       locked();
       await client.query(
-        "INSERT INTO shipments (order_id, service_type, status) VALUES ($1, 'home_delivery', 'requesting')",
+        "INSERT INTO shipments (order_id, carrier_code, service_type, status) VALUES ($1, 'andreani', 'home_delivery', 'requesting')",
         [orderId]
       );
       await gate;

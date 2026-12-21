@@ -9,7 +9,7 @@
 // Nunca imprime credenciales ni tokens. Sale con código 1 ante el primer paso fallido.
 
 import { writeFileSync } from 'node:fs';
-import { buildCreateOrderRequest } from '../../../modules/shipments/request-mapper.js';
+import { buildCreateOrderRequest } from '../../../modules/shipments/carriers/andreani/request-mapper.js';
 import { getAndreaniConfig, validateAndreaniConfig, type AndreaniConfig } from './config.js';
 import { AndreaniError } from './errors.js';
 import { createHttpAndreaniClient } from './http-client.js';

@@ -1,10 +1,12 @@
 import type { PoolClient } from 'pg';
 import { pool, query } from '../../infrastructure/database/client.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
-import type { BranchSnapshot } from '../../infrastructure/external/andreani/branches.js';
 import type { ShipmentEventInput } from './event-mapping.js';
 import {
   BLOCKING_SHIPMENT_STATUSES,
+  TERMINAL_SHIPMENT_STATUSES,
+  type BranchSnapshot,
+  type CarrierCode,
   type PackageLine,
   type ServiceType,
   type Shipment,
@@ -26,7 +28,7 @@ const UPDATABLE_COLUMNS: ReadonlySet<string> = new Set([
   'status',
   'tracking_number',
   'group_number',
-  'andreani_state',
+  'carrier_state',
   'destination_branch',
   'localidad',
   'packages',
@@ -50,13 +52,14 @@ const JSONB_COLUMNS: ReadonlySet<string> = new Set([
   'raw_response'
 ]);
 
-const ANDREANI_STATE_MAX_LENGTH = 100;
+const CARRIER_STATE_MAX_LENGTH = 100;
 
 export interface InsertRequestingInput {
   orderId: string;
+  carrierCode: CarrierCode;
   serviceType: ServiceType;
-  contract: string;
-  channel: ShipmentChannel;
+  contract: string | null;
+  channel: ShipmentChannel | null;
   packages: ShipmentPackage[];
   destinationBranch: BranchSnapshot | null;
   localidad: string | null;
@@ -70,12 +73,13 @@ export async function insertRequesting(
 ): Promise<Shipment> {
   try {
     const result = await client.query<Shipment>(
-      `INSERT INTO shipments (order_id, service_type, contract, channel, status, packages,
-                              destination_branch, localidad, quoted_price, created_by)
-       VALUES ($1, $2, $3, $4, 'requesting', $5, $6, $7, $8, $9)
+      `INSERT INTO shipments (order_id, carrier_code, service_type, contract, channel, status,
+                              packages, destination_branch, localidad, quoted_price, created_by)
+       VALUES ($1, $2, $3, $4, $5, 'requesting', $6, $7, $8, $9, $10)
        RETURNING *`,
       [
         input.orderId,
+        input.carrierCode,
         input.serviceType,
         input.contract,
         input.channel,
@@ -90,11 +94,7 @@ export async function insertRequesting(
   } catch (err) {
     const e = err as { code?: string; constraint?: string };
     if (e.code === '23505' && e.constraint === 'idx_shipments_one_active_per_order') {
-      throw new AppError(
-        'SHIPMENT_ALREADY_EXISTS',
-        'El pedido ya tiene un envío activo con Andreani',
-        409
-      );
+      throw new AppError('SHIPMENT_ALREADY_EXISTS', 'El pedido ya tiene un envío activo', 409);
     }
     throw err;
   }
@@ -103,15 +103,16 @@ export async function insertRequesting(
 /** Registro de un intento fallido (contract/channel quedan NULL: el esquema lo permite). */
 export async function insertError(input: {
   orderId: string;
+  carrierCode: CarrierCode;
   serviceType: ServiceType;
   message: string;
   createdBy: string | null;
 }): Promise<Shipment> {
   const result = await query<Shipment>(
-    `INSERT INTO shipments (order_id, service_type, status, error_message, created_by)
-     VALUES ($1, $2, 'error', $3, $4)
+    `INSERT INTO shipments (order_id, carrier_code, service_type, status, error_message, created_by)
+     VALUES ($1, $2, $3, 'error', $4, $5)
      RETURNING *`,
-    [input.orderId, input.serviceType, input.message, input.createdBy]
+    [input.orderId, input.carrierCode, input.serviceType, input.message, input.createdBy]
   );
   return result.rows[0];
 }
@@ -127,9 +128,9 @@ export async function updateShipment(
   const sets = entries.map(([key], i) => `${key} = $${i + 2}`);
   const values = entries.map(([key, value]) => {
     if (JSONB_COLUMNS.has(key) && value !== null) return JSON.stringify(value);
-    // andreani_state es VARCHAR(100); los status_label de los eventos pueden ser más largos.
-    if (key === 'andreani_state' && typeof value === 'string') {
-      return value.slice(0, ANDREANI_STATE_MAX_LENGTH);
+    // carrier_state es VARCHAR(100); los status_label de los eventos pueden ser más largos.
+    if (key === 'carrier_state' && typeof value === 'string') {
+      return value.slice(0, CARRIER_STATE_MAX_LENGTH);
     }
     return value;
   });
@@ -270,31 +271,42 @@ export async function findEvents(
 }
 
 /**
- * Reclama envíos con polling vencido y los "alquila" `leaseSeconds` (next_poll_at al futuro).
- * FOR UPDATE SKIP LOCKED permite varias instancias a la vez.
+ * Reclama envíos con polling vencido de los transportistas indicados y los "alquila"
+ * `leaseSeconds` (next_poll_at al futuro). FOR UPDATE SKIP LOCKED permite varias instancias.
  */
-export async function claimDueForPolling(limit: number, leaseSeconds: number): Promise<Shipment[]> {
+export async function claimDueForPolling(
+  limit: number,
+  leaseSeconds: number,
+  carrierCodes: readonly CarrierCode[]
+): Promise<Shipment[]> {
+  if (carrierCodes.length === 0) return [];
   const result = await query<Shipment>(
     `UPDATE shipments s
      SET next_poll_at = NOW() + make_interval(secs => $2)
      WHERE s.id IN (
        SELECT id FROM shipments
        WHERE next_poll_at IS NOT NULL AND next_poll_at <= NOW()
-         AND status NOT IN ('delivered', 'returned', 'cancelled', 'rejected', 'error', 'expired')
+         AND carrier_code = ANY($3)
+         AND status <> ALL($4::text[])
        ORDER BY next_poll_at
        LIMIT $1
        FOR UPDATE SKIP LOCKED
      )
      RETURNING s.*`,
-    [limit, leaseSeconds]
+    [limit, leaseSeconds, carrierCodes, TERMINAL_SHIPMENT_STATUSES]
   );
   return result.rows;
 }
 
-export async function findByTrackingNumber(n: string): Promise<Shipment | null> {
+/** El número de envío es único por transportista, no entre transportistas. */
+export async function findByTrackingNumber(
+  carrierCode: CarrierCode,
+  n: string
+): Promise<Shipment | null> {
   const result = await query<Shipment>(
-    'SELECT * FROM shipments WHERE tracking_number = $1 ORDER BY created_at DESC LIMIT 1',
-    [n]
+    `SELECT * FROM shipments WHERE carrier_code = $1 AND tracking_number = $2
+     ORDER BY created_at DESC LIMIT 1`,
+    [carrierCode, n]
   );
   return result.rows[0] ?? null;
 }
@@ -309,31 +321,40 @@ export async function findCarrierCode(carrierId: string): Promise<string | null>
 }
 
 /**
- * Pedidos de Andreani ya pagados (processing, paid_at > 2 min atrás) sin ninguna fila de envío:
- * respaldo del auto-create por si el disparo del webhook se perdió (reinicio, error transitorio).
+ * Pedidos de los transportistas indicados ya pagados (processing, paid_at > 2 min atrás) sin
+ * ninguna fila de envío: respaldo del auto-create por si el disparo del webhook se perdió.
  */
-export async function findOrdersPendingAutoCreate(limit: number): Promise<string[]> {
+export async function findOrdersPendingAutoCreate(
+  limit: number,
+  carrierCodes: readonly CarrierCode[]
+): Promise<string[]> {
+  if (carrierCodes.length === 0) return [];
   const result = await query<{ id: string }>(
     `SELECT o.id
      FROM orders o
      JOIN shipping_carriers c ON c.id = o.shipping_carrier_id
-     WHERE c.code = 'andreani'
+     WHERE c.code = ANY($2)
        AND o.status = 'processing'
        AND o.paid_at < NOW() - interval '2 minutes'
        AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id)
      ORDER BY o.paid_at
      LIMIT $1`,
-    [limit]
+    [limit, carrierCodes]
   );
   return result.rows.map((r) => r.id);
 }
 
-/** Pre-envíos (pending/created) de más de 30 días sin avanzar pasan a 'expired'. */
-export async function expireStaleShipments(): Promise<string[]> {
+/** Pre-envíos (pending/created) del transportista de más de `days` días sin avanzar -> 'expired'. */
+export async function expireStaleShipments(
+  carrierCode: CarrierCode,
+  days: number
+): Promise<string[]> {
   const result = await query<{ id: string }>(
     `UPDATE shipments SET status = 'expired', updated_at = NOW()
-     WHERE status IN ('pending', 'created') AND created_at < NOW() - interval '30 days'
-     RETURNING id`
+     WHERE carrier_code = $1 AND status IN ('pending', 'created')
+       AND created_at < NOW() - make_interval(days => $2)
+     RETURNING id`,
+    [carrierCode, days]
   );
   return result.rows.map((r) => r.id);
 }

@@ -207,36 +207,47 @@ respuestas, en camelCase.
 
 ## 🚚 Shipping
 
-| Method | Endpoint                 | Auth | Roles        | Description              |
-| ------ | ------------------------ | ---- | ------------ | ------------------------ |
-| GET    | `/shipping/quote`        | ❌   | -            | Cotizar envío (público)  |
-| GET    | `/shipping/zones`        | ✅   | admin, owner | Listar zonas de envío    |
-| POST   | `/shipping/zones`        | ✅   | admin, owner | Crear zona de envío      |
-| PATCH  | `/shipping/zones/:id`    | ✅   | admin, owner | Actualizar zona          |
-| DELETE | `/shipping/zones/:id`    | ✅   | admin, owner | Eliminar zona            |
-| GET    | `/shipping/carriers`     | ✅   | admin, owner | Listar transportistas    |
-| POST   | `/shipping/carriers`     | ✅   | admin, owner | Crear transportista      |
-| PATCH  | `/shipping/carriers/:id` | ✅   | admin, owner | Actualizar transportista |
-| DELETE | `/shipping/carriers/:id` | ✅   | admin, owner | Eliminar transportista   |
-| GET    | `/shipping/rates`        | ✅   | admin, owner | Listar tarifas           |
-| POST   | `/shipping/rates`        | ✅   | admin, owner | Crear tarifa             |
-| PATCH  | `/shipping/rates/:id`    | ✅   | admin, owner | Actualizar tarifa        |
-| DELETE | `/shipping/rates/:id`    | ✅   | admin, owner | Eliminar tarifa          |
+| Method | Endpoint                   | Auth | Roles        | Description                                                               |
+| ------ | -------------------------- | ---- | ------------ | ------------------------------------------------------------------------- |
+| GET    | `/shipping/quote`          | ❌   | -            | Cotizar envío (público)                                                   |
+| GET    | `/shipping/zones`          | ✅   | admin, owner | Listar zonas de envío                                                     |
+| POST   | `/shipping/zones`          | ✅   | admin, owner | Crear zona de envío                                                       |
+| PATCH  | `/shipping/zones/:id`      | ✅   | admin, owner | Actualizar zona                                                           |
+| DELETE | `/shipping/zones/:id`      | ✅   | admin, owner | Eliminar zona                                                             |
+| GET    | `/shipping/carriers`       | ❌   | -            | Transportistas activos y propios (sin integraciones externas ni `config`) |
+| GET    | `/shipping/admin/carriers` | ✅   | admin, owner | Listar todos los transportistas                                           |
+| POST   | `/shipping/carriers`       | ✅   | admin, owner | Crear transportista                                                       |
+| PATCH  | `/shipping/carriers/:id`   | ✅   | admin, owner | Actualizar transportista                                                  |
+| DELETE | `/shipping/carriers/:id`   | ✅   | admin, owner | Eliminar transportista                                                    |
+| GET    | `/shipping/rates`          | ✅   | admin, owner | Listar tarifas                                                            |
+| POST   | `/shipping/rates`          | ✅   | admin, owner | Crear tarifa                                                              |
+| PATCH  | `/shipping/rates/:id`      | ✅   | admin, owner | Actualizar tarifa                                                         |
+| DELETE | `/shipping/rates/:id`      | ✅   | admin, owner | Eliminar tarifa                                                           |
 
-## 📦 Shipments (Andreani)
+## 📦 Shipments (transportistas integrados)
 
-Backoffice de envíos. Todas las rutas son solo `admin`/`owner`. Detalle y flujos: [ANDREANI_INTEGRATION.md](./ANDREANI_INTEGRATION.md).
-Si `ANDREANI_MODE=disabled` responden 503.
+Backoffice de envíos tercerizados (Andreani; Correo Argentino en camino). Todas las rutas son solo `admin`/`owner`.
+Arquitectura y cómo sumar un transportista: [SHIPPING_CARRIERS.md](./SHIPPING_CARRIERS.md). Andreani:
+[ANDREANI_INTEGRATION.md](./ANDREANI_INTEGRATION.md).
 
-| Method | Endpoint                             | Auth  | Roles        | Description                                                    |
-| ------ | ------------------------------------ | ----- | ------------ | -------------------------------------------------------------- |
-| POST   | `/shipments/branches/search`         | ✅    | admin, owner | Sucursales de retiro cerca de un CP (body `postcode`, `limit`) |
-| GET    | `/shipments/orders/:orderId/preview` | ✅    | admin, owner | Bultos, contrato, localidad y warnings antes de crear el envío |
-| POST   | `/shipments/orders/:orderId`         | ✅    | admin, owner | Crear envío en Andreani (pre-envío + etiqueta)                 |
-| POST   | `/shipments/:id/cancel`              | ✅    | admin, owner | Cancelar envío (asíncrono; confirma el job)                    |
-| POST   | `/shipments/:id/refresh`             | ✅    | admin, owner | Actualizar tracking ahora                                      |
-| GET    | `/shipments/:id/label`               | ✅    | admin, owner | Descargar etiqueta (PDF)                                       |
-| POST   | `/webhooks/andreani`                 | Basic | Andreani     | Novedades PUSH (opcional; 404 si no hay credenciales PUSH)     |
+Un transportista está **activo** si tiene integración, su variable de entorno (`<PREFIX>_MODE`) no está en `disabled` y
+el switch del admin está encendido. Crear o previsualizar con uno inactivo da 409 `CARRIER_DISABLED` (`details.reason`:
+`env_disabled` / `admin_disabled`); sin integración, 404 `CARRIER_NOT_INTEGRATED`. Los envíos ya creados se siguen
+operando (tracking, etiqueta, cancelar) mientras el entorno lo permita.
+
+| Method | Endpoint                             | Auth  | Roles        | Description                                                                       |
+| ------ | ------------------------------------ | ----- | ------------ | --------------------------------------------------------------------------------- |
+| GET    | `/shipments/config`                  | ✅    | admin, owner | Transportistas activos con sus capacidades (`{ carriers }`)                       |
+| GET    | `/shipments/integrations`            | ✅    | admin, owner | Integraciones con estado de entorno/admin (`?active=true\|false`)                 |
+| PATCH  | `/shipments/integrations/:code`      | ✅    | admin, owner | Prender/apagar (`{ enabled }`); 409 `CARRIER_ENV_DISABLED` si el entorno lo apaga |
+| POST   | `/shipments/branches/search`         | ✅    | admin, owner | Sucursales de retiro (body `carrier`, `postcode`, `limit`)                        |
+| GET    | `/shipments/orders/:orderId/preview` | ✅    | admin, owner | Bultos, campos del transportista y warnings (`?carrier=`)                         |
+| POST   | `/shipments/orders/:orderId`         | ✅    | admin, owner | Crear envío (body `carrier`, `service_type`, `carrier_fields`)                    |
+| POST   | `/shipments/:id/cancel`              | ✅    | admin, owner | Cancelar envío (Andreani: asíncrono, confirma el job)                             |
+| POST   | `/shipments/:id/discard`             | ✅    | admin, owner | Descartar envío trabado (solo local)                                              |
+| POST   | `/shipments/:id/refresh`             | ✅    | admin, owner | Actualizar tracking ahora                                                         |
+| GET    | `/shipments/:id/label`               | ✅    | admin, owner | Descargar etiqueta (PDF)                                                          |
+| POST   | `/webhooks/andreani`                 | Basic | Andreani     | Novedades PUSH (opcional; 404 si no hay credenciales PUSH)                        |
 
 Notas de pedidos: `GET /orders/:id` incluye `shipments` (con eventos) y `GET /orders` incluye `active_shipment`;
 `PATCH /orders/:id/status` es solo admin/owner y devuelve 409 `ORDER_STATUS_CONFLICT` si el estado cambió en el medio;

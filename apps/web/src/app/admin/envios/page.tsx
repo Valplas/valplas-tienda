@@ -29,6 +29,7 @@ import {
 import { CarrierForm } from '@/components/admin/carrier-form';
 import { DepotCard } from '@/components/admin/shipping/depot-card';
 import { ChannelShippingForm } from '@/components/admin/shipping/channel-shipping-form';
+import { ShipmentIntegrationsCard } from '@/components/admin/shipping/shipment-integrations-card';
 import { CarrierFormData } from '@/lib/validations/shipping';
 import {
   AlertDialog,
@@ -174,6 +175,9 @@ export default function EnviosPage() {
           </Tabs>
         </>
       )}
+
+      {/* ── Integraciones (Andreani, Correo Argentino...): entorno > switch del admin ── */}
+      <ShipmentIntegrationsCard onChanged={reloadCarriers} />
 
       {/* ── Transportistas ── */}
       <section className="space-y-4">

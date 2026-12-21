@@ -119,7 +119,10 @@ describe('Andreani push webhook', () => {
     } as Awaited<ReturnType<typeof shipmentRepository.findByTrackingNumber>>);
     const { res, done } = run({ authorization: basic('andreani', 's3cret') }, BODY);
     await done;
-    expect(shipmentRepository.findByTrackingNumber).toHaveBeenCalledWith('360001046061950');
+    expect(shipmentRepository.findByTrackingNumber).toHaveBeenCalledWith(
+      'andreani',
+      '360001046061950'
+    );
     expect(ingestEvents).toHaveBeenCalledWith(
       'ship-1',
       [expect.objectContaining({ event: 'Visita', reason: 'No fue visitado' })],

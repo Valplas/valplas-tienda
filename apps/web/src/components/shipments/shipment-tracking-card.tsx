@@ -32,7 +32,7 @@ export function ShipmentTrackingCard({ shipment }: { shipment: Shipment }) {
             {shipment.trackingUrl && (
               <Button asChild variant="outline" className="w-full sm:w-auto">
                 <a href={shipment.trackingUrl} target="_blank" rel="noopener noreferrer">
-                  Seguir en Andreani
+                  {shipment.carrierName ? `Seguir en ${shipment.carrierName}` : 'Ver seguimiento'}
                   <ExternalLink className="ml-2 h-4 w-4" />
                 </a>
               </Button>

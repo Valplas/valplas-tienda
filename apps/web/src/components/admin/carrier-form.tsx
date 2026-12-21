@@ -119,8 +119,8 @@ export function CarrierForm({ carrier, onSubmit, onCancel, isLoading }: CarrierF
           </Label>
         </div>
         <p className="text-xs text-muted-foreground">
-          Envío gestionado por una integración (ej: Andreani). En sus pedidos no se puede cambiar la
-          dirección de entrega.
+          Envío gestionado por la integración de un transportista (Andreani, Correo Argentino...).
+          No se ofrece en el checkout y en sus pedidos no se puede cambiar la dirección de entrega.
         </p>
       </div>
 

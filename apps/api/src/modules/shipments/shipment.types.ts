@@ -1,5 +1,3 @@
-import type { BranchSnapshot } from '../../infrastructure/external/andreani/branches.js';
-
 export type ShipmentStatus =
   | 'requesting'
   | 'pending'
@@ -19,6 +17,22 @@ export type ShipmentStatus =
   | 'expired';
 
 export type ServiceType = 'home_delivery' | 'branch_pickup';
+
+/** Código del transportista = shipping_carriers.code (FK desde la migración 065). */
+export type CarrierCode = string;
+
+/** Sucursal del transportista, guardada como snapshot en el envío y en el pedido. */
+export interface BranchSnapshot {
+  id: string;
+  number: string;
+  code: string;
+  name: string;
+  address: string;
+  postcode: string;
+  city: string;
+  province: string;
+  hours: string | null;
+}
 export type ShipmentChannel = 'B2C' | 'B2B';
 
 export interface ShipmentPackage {
@@ -40,18 +54,18 @@ export interface PackageLine {
   heightCm: number | null;
 }
 
-/** Una fila de `shipments` (migración 053). */
+/** Una fila de `shipments` (migraciones 053 y 065). */
 export interface Shipment {
   id: string;
   order_id: string;
-  carrier_code: string;
+  carrier_code: CarrierCode;
   service_type: ServiceType;
   contract: string | null;
   channel: ShipmentChannel | null;
   status: ShipmentStatus;
   tracking_number: string | null;
   group_number: string | null;
-  andreani_state: string | null;
+  carrier_state: string | null;
   destination_branch: BranchSnapshot | null;
   localidad: string | null;
   packages: ShipmentPackage[];
@@ -90,7 +104,11 @@ export interface ShipmentEventRow {
   created_at: Date;
 }
 
-export type ShipmentWithEvents = Shipment & { events: ShipmentEventRow[] };
+export type ShipmentWithEvents = Shipment & {
+  events: ShipmentEventRow[];
+  /** shipping_carriers.name (lo agrega la query del detalle del pedido). */
+  carrier_name?: string | null;
+};
 
 export const TERMINAL_SHIPMENT_STATUSES: readonly ShipmentStatus[] = [
   'delivered',
