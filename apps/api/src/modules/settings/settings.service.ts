@@ -67,6 +67,11 @@ function toStoreInfo(row: settingsRepository.StoreInfoRow): StoreInfo {
   };
 }
 
+/** Algo que el bot ve en /store/info cambió fuera de este módulo (zonas de envío, modo del bot). */
+export function invalidateStoreInfoCache(): void {
+  storeInfoCache = null;
+}
+
 export async function getStoreInfo(): Promise<StoreInfo> {
   if (storeInfoCache && storeInfoCache.expiresAt > Date.now()) return storeInfoCache.value;
   const value = toStoreInfo(await settingsRepository.getStoreInfoRow());

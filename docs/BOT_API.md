@@ -443,6 +443,7 @@ preguntas frecuentes sin inventar datos.
     "contactPhone": "+5491100000000",
     "contactEmail": "contacto@example.com",
     "additionalInfo": "Texto libre con aclaraciones adicionales.",
+    "shippingZones": [],
     "updatedAt": "2026-11-20T09:15:00.000Z"
   }
 }
@@ -465,6 +466,8 @@ Campos:
 - `priceListUrl`: link (https) a la lista de precios.
 - `contactPhone` (formato E.164), `contactEmail`: contacto del negocio.
 - `additionalInfo`: aclaraciones libres.
+- `shippingZones`: zonas de envío del bot (ver [§15](#15-envío-por-zonas-2026-12)). `[]` si el bot cobra
+  por km.
 - `updatedAt`: última vez que se guardó esta información.
 
 **Campo sin dato → `null`.** Si el dato que necesitás viene `null`, no lo inventes: derivá esa pregunta a
@@ -474,6 +477,9 @@ una persona. Los arreglos vacíos (`deliveryDays`, `deliveryZones`, `paymentMeth
 
 **Caché:** la respuesta se cachea hasta 60 s en cada instancia de la API (la caché es por instancia, no compartida); al guardar desde el admin se invalida. Para saber
 cuándo refrescar, usá `storeInfoUpdatedAt` de `GET /catalog/status`.
+
+**Con envío por zonas** (`shippingZones` con elementos), `minimumOrder` y `freeShippingFrom` vienen
+`null`: cada zona tiene su propia compra mínima.
 
 **Informativo vs. fuente de verdad:** `freeShippingFrom` y `deliveryZones` son informativos. El costo y la
 disponibilidad real de envío salen siempre de `POST /quote` con `postcode`. Del mismo modo, los
@@ -552,7 +558,9 @@ Direcciones activas, paginadas.
       "notes": null,
       "isDefault": true,
       "geocodeStatus": "located",
-      "isDeliverable": true
+      "isDeliverable": true,
+      "distanceKm": 4.2,
+      "zoneName": null
     }
   ],
   "pagination": { "page": 1, "limit": 10, "total": 1, "totalPages": 1, "hasMore": false }
@@ -584,8 +592,9 @@ Direcciones activas, paginadas.
   Entre Ríos, Formosa, Jujuy, La Pampa, La Rioja, Mendoza, Misiones, Neuquén, Río Negro, Salta, San Juan,
   San Luis, Santa Cruz, Santa Fe, Santiago del Estero, Tierra del Fuego, Tucumán.
 
-Responde **201** `{ address }`. La dirección se guarda aunque no tengamos envío a ese código postal
-(`isDeliverable: false`).
+Responde **201** `{ address }`. La dirección se guarda aunque no tengamos envío a esa dirección
+(`isDeliverable: false`). Con envío por zonas, `zoneName` es la zona de la dirección (`null` si su
+localidad no está en ninguna) y `distanceKm` es `null`.
 
 #### `GET /customers/:id/orders`
 
@@ -713,7 +722,11 @@ funcionando sin cambios.
   - `UNITS_PLAN_MISMATCH` `{ productId, productName, requested }`: las presentaciones cambiaron mientras
     se cotizaba. Volvé a cotizar.
 - **`shipping.error`** = no hay envío para esa dirección (`SHIPPING_NOT_CONFIGURED`, `ADDRESS_NOT_FOUND`,
-  `OUT_OF_RANGE`, `SHIPPING_UNAVAILABLE`, `ADDRESS_REQUIRED`; ver [§13](#13-cambios-por-envío-por-distancia-2026-12)). Los precios de los ítems igual son válidos.
+  `OUT_OF_RANGE`, `SHIPPING_UNAVAILABLE`, `ADDRESS_REQUIRED`; ver [§13](#13-cambios-por-envío-por-distancia-2026-12);
+  con envío por zonas, `LOCALITY_NOT_COVERED` y `SHIPPING_NOT_CONFIGURED`; ver [§15](#15-envío-por-zonas-2026-12)).
+  Los precios de los ítems igual son válidos.
+- La forma de `shipping.options[]` depende de cómo cobre el bot: `pricingMode: "per_km"` (§13) o
+  `pricingMode: "per_zone"` (§15).
 - `options[].total` = subtotal + envío. El precio puede cambiar entre la cotización y la orden: el total
   que se cobra es el de la orden.
 
@@ -882,7 +895,8 @@ y `orderable: false`.
 
 Errores: `400 INVALID_SHIPPING_ADDRESS` (la dirección no es del cliente o está inactiva),
 `400 INVALID_CARRIER`, `400 PRODUCT_NOT_FOUND`, `400 PRODUCT_UNAVAILABLE`, `400 PRICE_TIER_NOT_FOUND`,
-`400 SHIPPING_NOT_CONFIGURED`, `400 OUT_OF_RANGE`, `400 ADDRESS_NOT_LOCATED`, `503 SHIPPING_UNAVAILABLE`, `409 INSUFFICIENT_STOCK`,
+`400 SHIPPING_NOT_CONFIGURED`, `400 OUT_OF_RANGE`, `400 ADDRESS_NOT_LOCATED`, `400 SHIPPING_UNAVAILABLE`,
+`400 LOCALITY_NOT_COVERED` (envío por zonas, §15), `409 INSUFFICIENT_STOCK`,
 `409 IDEMPOTENCY_KEY_CONFLICT`, `409 UNITS_PLAN_MISMATCH` (modo `units`: las presentaciones
 cambiaron desde la cotización; volvé a cotizar; `error.details` solo trae `productId`), `422 UNITS_NOT_ACHIEVABLE` (modo `units`: no hay
 combinación exacta; `error.details` trae `productId`, `requested`, `nearestBelow`, `nearestAbove`),
@@ -1055,6 +1069,8 @@ horas respecto del hecho real (polling cada 30–360 min según el estado).
 | 400  | `PRODUCT_NOT_FOUND` / `PRODUCT_UNAVAILABLE`                             | Sacar el producto del carrito                                                                                                                         |
 | 400  | `PRICE_TIER_NOT_FOUND`                                                  | Presentación inválida: refrescar el producto                                                                                                          |
 | 400  | `SHIPPING_NOT_CONFIGURED` / `OUT_OF_RANGE`                              | No hay envío: ofrecer otra dirección o un asesor                                                                                                      |
+| 400  | `LOCALITY_NOT_COVERED`                                                  | Envío por zonas: la localidad no está en ninguna zona. Derivar a una persona ([§15](#15-envío-por-zonas-2026-12))                                     |
+| 400  | `SHIPPING_UNAVAILABLE`                                                  | Google no responde (envío por km): reintentar en unos minutos                                                                                         |
 | 400  | `ADDRESS_NOT_LOCATED` (y `ADDRESS_NOT_FOUND` en el body de `/quote`)    | Pedile al cliente su ubicación de WhatsApp y mandala con `PUT .../location` ([§14](#14-ubicación-por-whatsapp-cuando-no-podemos-ubicar-la-dirección)) |
 | 400  | `INVALID_LOCATION`                                                      | El punto está fuera de Argentina: pedí otra ubicación                                                                                                 |
 | 400  | `LOCATION_NOT_NEEDED`                                                   | No es un error para el cliente: la dirección ya está ubicada o hay que cotizar primero (no le muestres el mensaje)                                    |
@@ -1128,7 +1144,7 @@ Cambios de contrato para el bot:
   `400 INVALID_CARRIER`: volvé a cotizar.
 - **Errores:** en `/quote` viajan en el body (`shipping.error`, HTTP 200) y son `SHIPPING_NOT_CONFIGURED`,
   `ADDRESS_NOT_FOUND`, `OUT_OF_RANGE`, `SHIPPING_UNAVAILABLE` y `ADDRESS_REQUIRED`. En `POST /orders` son
-  errores HTTP 400 (`SHIPPING_UNAVAILABLE`, 503). La dirección que no se pudo ubicar es
+  errores HTTP 400 (todos, incluido `SHIPPING_UNAVAILABLE`). La dirección que no se pudo ubicar es
   `ADDRESS_NOT_FOUND` en el body de `/quote` y `ADDRESS_NOT_LOCATED` en `/orders`, con el mismo mensaje.
   `SHIPPING_UNAVAILABLE` (Google no responde) es transitorio: reintentá en unos minutos.
 - **`isDeliverable` en las direcciones** es `false` solo si la dirección no se pudo ubicar o su distancia
@@ -1192,3 +1208,92 @@ después de fijar el punto: la ruta se calcula en el siguiente `POST /quote`. De
 | `located`   | Google la ubicó                                               |
 | `not_found` | Google no la encontró: pedí la ubicación de WhatsApp          |
 | `pinned`    | Ubicada con el punto que mandó el cliente                     |
+
+---
+
+## 15. Envío por zonas (2026-12)
+
+El negocio puede pasar el envío del bot de **por km** a **por zona** desde el panel (`/admin/envios`,
+pestaña Bot WhatsApp, "Modo de cobro"). La web sigue cobrando por km. Mientras el modo sea "por km", todo
+sigue como en §13.
+
+**Regla:** cada zona tiene un nombre, sus localidades, una **compra mínima** (`freeShippingFrom`) y un
+**costo fijo** (`price`). Si el subtotal de productos llega a la compra mínima, el envío es gratis; si
+no, se cobra el costo de la zona.
+
+**Cómo se reconoce la zona** (en este orden, la primera que encuentra):
+
+1. Dirección en CABA (`province: "CABA"`): la zona que tenga una localidad de CABA, cualquiera sea el
+   barrio escrito en `city`.
+2. El `city` de la dirección, sin importar tildes, mayúsculas ni abreviaturas comunes ("Gral." =
+   "General", "El Palomar" = "Palomar"), dentro de la misma provincia.
+3. De respaldo, la localidad y el partido que devuelve Google para esa dirección o para la ubicación de
+   WhatsApp. Cubre errores de tipeo y localidades que no están listadas pero cuyo partido sí. Si Google
+   no responde, no falla la cotización: queda `LOCALITY_NOT_COVERED`.
+
+**`POST /quote`**, con zona:
+
+```json
+"shipping": {
+  "postcode": "1744",
+  "options": [
+    {
+      "carrierId": "c0ff…",
+      "carrierName": "Flete Valplas",
+      "pricingMode": "per_zone",
+      "zoneName": "Oeste 1",
+      "locality": "Moreno",
+      "freeShippingFrom": 40000,
+      "price": 5000,
+      "total": 35000,
+      "estimatedDays": "1-2"
+    }
+  ],
+  "error": null
+}
+```
+
+- `locality` es el nombre de la localidad de la zona que matcheó (como lo cargó el negocio), no
+  necesariamente el `city` de la dirección.
+- No trae `pricePerKm` ni `distanceKm`.
+- Ejemplos con Moreno (compra mínima $40.000, costo $5.000): subtotal $30.000 → `price: 5000`,
+  `total: 35000`; $40.000 → `price: 0`, `total: 40000`; "moreno" con $39.999 → `price: 5000`,
+  `total: 44999`.
+
+**Errores en `/quote`** (HTTP 200, `options: []`):
+
+- `LOCALITY_NOT_COVERED`: la localidad no está en ninguna zona ("Todavía no hacemos envíos a Rosario.").
+  Derivá a una persona.
+- `SHIPPING_NOT_CONFIGURED`: la zona no tiene costo cargado y el subtotal no llega a la compra mínima
+  (con el subtotal sobre el mínimo, el envío es gratis igual). También si el envío del bot está apagado.
+
+Con zonas, el envío **no** devuelve `ADDRESS_NOT_FOUND`/`ADDRESS_NOT_LOCATED`, `OUT_OF_RANGE` ni
+`SHIPPING_UNAVAILABLE`.
+
+**`POST /orders`** cobra exactamente lo mismo que `/quote` y responde `400 LOCALITY_NOT_COVERED` o
+`400 SHIPPING_NOT_CONFIGURED` en los mismos casos. `shipping_carrier_id` sigue siendo el `carrierId` de
+`/quote`.
+
+**`GET /store/info`** suma las zonas activas, para contestar "¿llegan a X?" antes de tener la dirección:
+
+```json
+"minimumOrder": null,
+"freeShippingFrom": null,
+"shippingZones": [
+  {
+    "name": "Oeste 1",
+    "localities": ["Gral. Rodríguez", "Moreno", "Paso del Rey"],
+    "freeShippingFrom": 40000,
+    "price": 5000
+  }
+]
+```
+
+- `localities` trae todos los nombres cargados, incluidos los alternativos de una misma localidad.
+- `price: null` = costo sin dato (ver `SHIPPING_NOT_CONFIGURED`).
+- Con envío por zonas, `minimumOrder` y `freeShippingFrom` generales vienen `null`.
+- Cualquier cambio de zonas o del modo de cobro sube `storeInfoUpdatedAt` de `GET /catalog/status`.
+
+**Direcciones:** `isDeliverable` es `true` si la dirección cae en una zona (con los datos ya guardados) y
+`zoneName` dice cuál; `distanceKm` es `null`. La cotización puede encontrar la zona aunque la dirección
+diga `isDeliverable: false`, porque recién ahí se consulta el respaldo de Google: ante la duda, cotizá.

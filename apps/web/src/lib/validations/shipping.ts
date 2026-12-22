@@ -68,6 +68,8 @@ const bandSchema = z.object({
 export const channelShippingSchema = z
   .object({
     isActive: z.boolean(),
+    /** 'per_zone' solo en el bot: no usa precio por km, distancia máxima ni tramos */
+    pricingMode: z.enum(['per_km', 'per_zone']),
     carrierId: z.string(),
     pricePerKm: z.string(),
     maxDistanceKm: z.string(),
@@ -86,8 +88,10 @@ export const channelShippingSchema = z
 
     if (value.isActive) {
       if (!value.carrierId) issue(['carrierId'], 'Requerido para activar');
-      if (price === null) issue(['pricePerKm'], 'Requerido para activar');
-      if (maxKm === null) issue(['maxDistanceKm'], 'Requerido para activar');
+      if (value.pricingMode === 'per_km') {
+        if (price === null) issue(['pricePerKm'], 'Requerido para activar');
+        if (maxKm === null) issue(['maxDistanceKm'], 'Requerido para activar');
+      }
     }
 
     if (price !== null && (Number.isNaN(price) || price <= 0 || price > MAX_PRICE_PER_KM)) {
@@ -140,3 +144,40 @@ export const channelShippingSchema = z
   });
 
 export type ChannelShippingFormData = z.infer<typeof channelShippingSchema>;
+
+// ─── Zonas de envío (canal bot) ──────────────────────────────────────────────
+// Mismas reglas que zoneBodySchema en apps/api/src/modules/shipping/shipping-settings.validators.ts.
+
+export const MAX_ZONE_LOCALITIES = 200;
+
+export const zoneFormSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Requerido').max(100, 'Máximo 100 caracteres'),
+    freeShippingFrom: z.string(),
+    price: z.string(),
+    isActive: z.boolean(),
+    localities: z
+      .array(z.object({ name: z.string(), province: z.string() }))
+      .min(1, 'Agregá al menos una localidad')
+      .max(MAX_ZONE_LOCALITIES, `Máximo ${MAX_ZONE_LOCALITIES} localidades`)
+  })
+  .superRefine((value, ctx) => {
+    const minimum = parseMoneyInput(value.freeShippingFrom);
+    if (minimum === null || Number.isNaN(minimum) || minimum < 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['freeShippingFrom'],
+        message: 'Monto inválido (ej: 40.000); 0 = siempre gratis'
+      });
+    }
+    const price = parseMoneyInput(value.price);
+    if (price !== null && (Number.isNaN(price) || price <= 0)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['price'],
+        message: 'Monto inválido (ej: 5.000), mayor a 0. Vacío = sin dato'
+      });
+    }
+  });
+
+export type ZoneFormData = z.infer<typeof zoneFormSchema>;

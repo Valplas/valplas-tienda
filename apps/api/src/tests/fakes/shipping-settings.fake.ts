@@ -12,6 +12,7 @@ function emptyChannel(channel: ShippingChannel): ChannelShippingSettings {
   return {
     channel,
     is_active: false,
+    pricing_mode: 'per_km',
     carrier_id: null,
     carrier_name: null,
     carrier_active: false,

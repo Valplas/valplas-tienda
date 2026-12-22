@@ -4,7 +4,12 @@ import type { Request, Response, NextFunction } from 'express';
 import type { ShippingChannel } from './shipping-settings.types.js';
 import * as shippingDomain from './shipping.domain.js';
 import * as settingsDomain from './shipping-settings.domain.js';
-import type { UpdateChannelSettingsBody } from './shipping-settings.validators.js';
+import * as zonesDomain from './shipping-zones.domain.js';
+import {
+  matchZoneSchema,
+  zoneBodySchema,
+  type UpdateChannelSettingsBody
+} from './shipping-settings.validators.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { ApiResponseBuilder as ApiResponse } from '../../shared/utils/api-response.js';
 
@@ -122,6 +127,7 @@ export async function updateChannelSettings(req: Request, res: Response, next: N
       req.params.channel as ShippingChannel,
       {
         is_active: body.is_active,
+        pricing_mode: body.pricing_mode,
         carrier_id: body.carrier_id,
         price_per_km: body.price_per_km,
         max_distance_km: body.max_distance_km,
@@ -148,6 +154,60 @@ export async function simulateShipping(req: Request, res: Response, next: NextFu
       address_text: String(address_text).trim(),
       subtotal
     });
+    return res.json(ApiResponse.success(result));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// ============= ZONAS DE ENVÍO (admin, canal bot) =============
+
+export async function listZones(_req: Request, res: Response, next: NextFunction) {
+  try {
+    return res.json(ApiResponse.success(await zonesDomain.listZones()));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createZone(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user as AuthenticatedUser;
+    // validate() no reemplaza req.body: se parsea de nuevo para aplicar trim y defaults
+    const zone = await zonesDomain.createZone(zoneBodySchema.parse(req.body), user.userId);
+    return res.status(201).json(ApiResponse.success(zone));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateZone(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user as AuthenticatedUser;
+    const zone = await zonesDomain.updateZone(
+      String(req.params.id),
+      zoneBodySchema.parse(req.body),
+      user.userId
+    );
+    return res.json(ApiResponse.success(zone));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteZone(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user as AuthenticatedUser;
+    await zonesDomain.deleteZone(String(req.params.id), user.userId);
+    return res.json(ApiResponse.success({ deleted: true }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function matchZone(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await zonesDomain.matchLocality(matchZoneSchema.parse(req.body));
     return res.json(ApiResponse.success(result));
   } catch (error) {
     next(error);

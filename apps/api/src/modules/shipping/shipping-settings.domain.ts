@@ -4,6 +4,7 @@ import {
   GoogleMapsUnavailableError
 } from '../../infrastructure/external/google-maps/index.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
+import { invalidateStoreInfoCache } from '../settings/settings.service.js';
 import { resolveDepotPlaceId } from './address-distance.js';
 import * as shippingRepository from './shipping.repository.js';
 import {
@@ -39,16 +40,46 @@ export async function getSettings(): Promise<ShippingSettingsOverview> {
 
 export async function updateChannel(
   channel: ShippingChannel,
-  input: ChannelShippingSettingsInput,
+  input: Omit<ChannelShippingSettingsInput, 'pricing_mode'> & {
+    pricing_mode?: ChannelShippingSettingsInput['pricing_mode'];
+  },
   updatedBy: string
 ): Promise<ChannelShippingSettings> {
+  // Sin modo en el body se conserva el actual; por zona solo en el bot (la web sigue por km)
+  const pricingMode =
+    input.pricing_mode ?? (await settingsRepository.findChannelSettings(channel)).pricing_mode;
+  if (pricingMode === 'per_zone' && channel !== 'bot') {
+    throw new AppError('VALIDATION_ERROR', 'Errores de validación', 400, [
+      { field: 'pricing_mode', message: 'El cobro por zona solo está disponible para el bot' }
+    ]);
+  }
+  if (
+    input.is_active &&
+    pricingMode === 'per_km' &&
+    (input.price_per_km === null || input.max_distance_km === null)
+  ) {
+    throw new AppError('VALIDATION_ERROR', 'Errores de validación', 400, [
+      ...(input.price_per_km === null
+        ? [{ field: 'price_per_km', message: 'Requerido para activar' }]
+        : []),
+      ...(input.max_distance_km === null
+        ? [{ field: 'max_distance_km', message: 'Requerido para activar' }]
+        : [])
+    ]);
+  }
   if (input.carrier_id) {
     const carrier = await shippingRepository.findCarrierById(input.carrier_id);
     if (!carrier || !carrier.is_active || carrier.is_external) {
       throw new AppError('INVALID_CARRIER', 'Transportista inválido', 400);
     }
   }
-  return settingsRepository.updateChannelSettings(channel, input, updatedBy);
+  const saved = await settingsRepository.updateChannelSettings(
+    channel,
+    { ...input, pricing_mode: pricingMode },
+    updatedBy
+  );
+  if (channel === 'bot') invalidateStoreInfoCache();
+  return saved;
 }
 
 export async function updateDepot(

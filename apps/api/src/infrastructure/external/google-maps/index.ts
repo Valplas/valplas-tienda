@@ -4,6 +4,8 @@ export type { GoogleMapsUnavailableReason } from './errors.js';
 export {
   geocodeAddress,
   geocodeText,
+  geocodePlaceComponents,
+  reverseGeocode,
   drivingDistanceMeters,
   drivingDistanceMetersToPoint
 } from './client.js';

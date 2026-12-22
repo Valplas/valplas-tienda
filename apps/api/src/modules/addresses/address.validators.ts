@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 // Provincias de Argentina
-const ARGENTINA_PROVINCES = [
+export const ARGENTINA_PROVINCES = [
   'Buenos Aires',
   'CABA',
   'Catamarca',

@@ -2,7 +2,7 @@
 
 import type { PoolClient } from 'pg';
 import { query, transaction } from '../../infrastructure/database/client.js';
-import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
+import type { GeoComponents, GeoPoint } from '../../infrastructure/external/google-maps/index.js';
 import type {
   GeocodeStatus,
   UserAddress,
@@ -161,7 +161,11 @@ const RESET_GEOCODING = [
   'longitude = NULL',
   'route_distance_m = NULL',
   'route_origin_place_id = NULL',
-  'route_computed_at = NULL'
+  'route_computed_at = NULL',
+  'geo_locality = NULL',
+  'geo_partido = NULL',
+  'geo_province = NULL',
+  'geo_components_at = NULL'
 ];
 
 /** true si el update trae algún campo de ubicación con un valor distinto al guardado. */
@@ -352,12 +356,16 @@ export interface LocationSnapshot {
 export async function saveGeocodeResult(
   id: string,
   snapshot: LocationSnapshot,
-  result: { status: GeocodeStatus; place_id: string | null }
+  result: { status: GeocodeStatus; place_id: string | null; components?: GeoComponents | null }
 ): Promise<UserAddress> {
+  // Los componentes vienen en la misma respuesta de Google: sin ellos (no ubicada) se limpian
+  const components = result.components ?? null;
   const updated = await query<UserAddress>(
     `UPDATE user_addresses
      SET geocode_status = $2, place_id = $3, geocoded_at = NOW(),
-         route_distance_m = NULL, route_origin_place_id = NULL, route_computed_at = NULL
+         route_distance_m = NULL, route_origin_place_id = NULL, route_computed_at = NULL,
+         geo_locality = $9, geo_partido = $10, geo_province = $11,
+         geo_components_at = CASE WHEN $12::boolean THEN NOW() ELSE NULL END
      WHERE id = $1 AND deleted_at IS NULL AND geocode_status <> 'pinned'
        AND street = $4 AND street_number = $5 AND city = $6 AND province = $7 AND postcode = $8
      RETURNING *`,
@@ -369,7 +377,11 @@ export async function saveGeocodeResult(
       snapshot.street_number,
       snapshot.city,
       snapshot.province,
-      snapshot.postcode
+      snapshot.postcode,
+      components?.locality ?? null,
+      components?.partido ?? null,
+      components?.province ?? null,
+      components !== null
     ]
   );
   if (updated.rows[0]) return updated.rows[0];
@@ -431,11 +443,43 @@ export async function saveAddressPin(
     `UPDATE user_addresses
      SET latitude = $3, longitude = $4, geocode_status = 'pinned', place_id = NULL,
          geocoded_at = NOW(), route_distance_m = NULL, route_origin_place_id = NULL,
-         route_computed_at = NULL
+         route_computed_at = NULL, geo_locality = NULL, geo_partido = NULL,
+         geo_province = NULL, geo_components_at = NULL
      WHERE id = $1 AND user_id = $2 AND is_active = true AND deleted_at IS NULL
        AND geocode_status IN ('not_found', 'pinned')
      RETURNING *`,
     [id, userId, point.latitude, point.longitude]
+  );
+  return result.rows[0] ?? null;
+}
+
+/**
+ * Guarda lo que devolvió Google para una dirección ya ubicada (por place_id) o fijada (por punto),
+ * solo si sigue en ese mismo lugar. `components` null = Google no la conoce (igual se marca como
+ * consultada). Devuelve la fila actualizada o null si la dirección cambió.
+ */
+export async function saveGeoComponents(
+  id: string,
+  components: GeoComponents | null,
+  at: { place_id: string } | { point: GeoPoint }
+): Promise<UserAddress | null> {
+  const where =
+    'place_id' in at
+      ? "place_id = $5 AND geocode_status = 'located'"
+      : "geocode_status = 'pinned' AND latitude = $5 AND longitude = $6";
+  const params: unknown[] = [
+    id,
+    components?.locality ?? null,
+    components?.partido ?? null,
+    components?.province ?? null,
+    ...('place_id' in at ? [at.place_id] : [at.point.latitude, at.point.longitude])
+  ];
+  const result = await query<UserAddress>(
+    `UPDATE user_addresses
+     SET geo_locality = $2, geo_partido = $3, geo_province = $4, geo_components_at = NOW()
+     WHERE id = $1 AND deleted_at IS NULL AND ${where}
+     RETURNING *`,
+    params
   );
   return result.rows[0] ?? null;
 }

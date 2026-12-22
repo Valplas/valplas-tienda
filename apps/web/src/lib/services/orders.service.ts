@@ -58,6 +58,9 @@ export interface Order {
   shippingLatitude?: number | null;
   shippingLongitude?: number | null;
   shippingFreeFrom?: number | null;
+  /** Cobro por zona (bot): zona y localidad cobradas; null si se cobró por km */
+  shippingZoneName?: string | null;
+  shippingZoneLocality?: string | null;
   total: number;
   paymentMethod: string;
   paymentId: string | null;

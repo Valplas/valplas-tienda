@@ -5,7 +5,10 @@ import { AppError } from '../../shared/middleware/error.middleware.js';
 import { logger } from '../../infrastructure/logger/index.js';
 import {
   geocodeAddress,
+  geocodePlaceComponents,
   GoogleMapsUnavailableError,
+  reverseGeocode,
+  type GeoComponents,
   type GeoPoint
 } from '../../infrastructure/external/google-maps/index.js';
 import { annotateDelivery } from '../shipping/address-delivery.js';
@@ -40,12 +43,51 @@ export async function geocodeAndStore(address: UserAddress): Promise<UserAddress
       address.id,
       snapshot,
       result.status === 'located'
-        ? { status: 'located', place_id: result.placeId }
+        ? { status: 'located', place_id: result.placeId, components: result.components }
         : { status: 'not_found', place_id: null }
     );
   } catch (error) {
     if (error instanceof GoogleMapsUnavailableError) {
       logger.warn('Geocodificación no disponible: la dirección queda pendiente', {
+        addressId: address.id
+      });
+      return address;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Completa la localidad/partido/provincia de Google de una dirección que todavía no los tiene
+ * (direcciones previas a la migración 066, o pins cuya consulta falló). Best-effort: si Google no
+ * responde devuelve la dirección tal cual y no la marca, así se reintenta en la próxima cotización.
+ * Solo direcciones ubicadas (place_id), fijadas (punto) o pendientes (se geocodifican).
+ */
+export async function ensureGeoComponents(address: UserAddress): Promise<UserAddress> {
+  if (address.geo_components_at) return address;
+  try {
+    if (address.geocode_status === 'pending') return await geocodeAndStore(address);
+
+    let components: GeoComponents | null;
+    let at: { place_id: string } | { point: GeoPoint };
+    if (address.geocode_status === 'located' && address.place_id) {
+      components = await geocodePlaceComponents(address.place_id);
+      at = { place_id: address.place_id };
+    } else if (
+      address.geocode_status === 'pinned' &&
+      address.latitude !== null &&
+      address.longitude !== null
+    ) {
+      const point = { latitude: address.latitude, longitude: address.longitude };
+      components = await reverseGeocode(point);
+      at = { point };
+    } else {
+      return address;
+    }
+    return (await addressRepository.saveGeoComponents(address.id, components, at)) ?? address;
+  } catch (error) {
+    if (error instanceof GoogleMapsUnavailableError) {
+      logger.warn('Google no disponible: la zona se reconoce solo por el texto', {
         addressId: address.id
       });
       return address;
@@ -157,7 +199,8 @@ export async function pinAddress(
   const pinned = await addressRepository.saveAddressPin(addressId, userId, point);
   if (!pinned) throw notNeeded();
   logger.info('Dirección ubicada con punto de WhatsApp', { addressId, userId });
-  return withDelivery(pinned, channel);
+  // Localidad del punto (respaldo de la zona de envío); si Google no responde se completa después
+  return withDelivery(await ensureGeoComponents(pinned), channel);
 }
 
 /**

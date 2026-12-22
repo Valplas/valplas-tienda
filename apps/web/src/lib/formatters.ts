@@ -120,12 +120,26 @@ export function formatPriceCompact(amount: number): string {
   }).format(amount);
 }
 
-/** "18,1 km × $2.000/km · gratis desde $55.000" (omite lo que el pedido no tenga). */
+/**
+ * Regla de envío cobrada (omite lo que el pedido no tenga):
+ * por km "18,1 km × $2.000/km · gratis desde $55.000";
+ * por zona "Zona Oeste 1 (Moreno) · gratis desde $40.000".
+ */
 export function formatShippingBreakdown(order: {
   shippingDistanceKm?: number | null;
   shippingPricePerKm?: number | null;
   shippingFreeFrom?: number | null;
+  shippingZoneName?: string | null;
+  shippingZoneLocality?: string | null;
 }): string {
+  if (order.shippingZoneName) {
+    let text = `Zona ${order.shippingZoneName}`;
+    if (order.shippingZoneLocality) text += ` (${order.shippingZoneLocality})`;
+    if (order.shippingFreeFrom != null) {
+      text += ` · gratis desde ${formatPriceCompact(order.shippingFreeFrom)}`;
+    }
+    return text;
+  }
   if (order.shippingDistanceKm == null) return '';
   let text = `${formatKm(order.shippingDistanceKm)} km`;
   if (order.shippingPricePerKm != null) {

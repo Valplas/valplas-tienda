@@ -12,9 +12,12 @@ import {
 } from './shipping.validators.js';
 import {
   channelParamsSchema,
+  matchZoneSchema,
   simulateShippingSchema,
   updateChannelSettingsSchema,
-  updateDepotSchema
+  updateDepotSchema,
+  zoneBodySchema,
+  zoneParamsSchema
 } from './shipping-settings.validators.js';
 
 const router = Router();
@@ -219,7 +222,7 @@ router.post(
  * @swagger
  * /api/shipping/settings/channels/{channel}:
  *   put:
- *     summary: Guardar la configuración de envío por km de un canal
+ *     summary: Guardar la configuración de envío de un canal (por km, o por zona en el bot)
  *     tags: [Shipping]
  *     security:
  *       - bearerAuth: []
@@ -237,6 +240,7 @@ router.post(
  *             required: [is_active, carrier_id, price_per_km, max_distance_km, free_shipping_bands, estimated_days_min, estimated_days_max]
  *             properties:
  *               is_active: { type: boolean }
+ *               pricing_mode: { type: string, enum: [per_km, per_zone], description: "Opcional (sin el campo se conserva el actual). per_zone solo en el bot; no exige price_per_km ni max_distance_km" }
  *               carrier_id: { type: string, format: uuid, nullable: true }
  *               price_per_km: { type: number, exclusiveMinimum: 0, maximum: 10000000, nullable: true }
  *               max_distance_km: { type: number, exclusiveMinimum: 0, maximum: 2000, nullable: true, description: Un decimal como máximo }
@@ -263,6 +267,153 @@ router.put(
   validate(channelParamsSchema, 'params'),
   validate(updateChannelSettingsSchema, 'body'),
   shippingController.updateChannelSettings
+);
+
+// ============= ZONAS DE ENVÍO (admin, canal bot) =============
+
+/**
+ * @swagger
+ * /api/shipping/settings/zones:
+ *   get:
+ *     summary: Zonas de envío del bot con sus localidades
+ *     tags: [Shipping]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: "[{ id, name, freeShippingFrom, price, isActive, sortOrder, localities: [{ name, normalizedName, province }] }]"
+ *       403:
+ *         description: Sin permisos
+ *   post:
+ *     summary: Crear una zona de envío
+ *     description: >
+ *       Una localidad pertenece a una sola zona. Toda dirección de CABA cae en la zona que tenga una
+ *       localidad de CABA. Sube storeInfoUpdatedAt del bot.
+ *     tags: [Shipping]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name, free_shipping_from, price, localities]
+ *             properties:
+ *               name: { type: string, maxLength: 100 }
+ *               free_shipping_from: { type: number, minimum: 0, description: Compra mínima para envío gratis }
+ *               price: { type: number, nullable: true, description: "Costo si no llega al mínimo (null = sin dato)" }
+ *               is_active: { type: boolean, default: true }
+ *               sort_order: { type: integer, minimum: 0 }
+ *               localities:
+ *                 type: array
+ *                 minItems: 1
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     name: { type: string }
+ *                     province: { type: string, description: "Uno de los 24 valores de la dirección (CABA, Buenos Aires...)" }
+ *     responses:
+ *       201:
+ *         description: Zona creada
+ *       400:
+ *         description: VALIDATION_ERROR (incluye localidad repetida en el mismo body)
+ *       409:
+ *         description: "ZONE_NAME_TAKEN | LOCALITY_IN_OTHER_ZONE (details: [{ name, province, zoneName }])"
+ */
+router.get('/settings/zones', ...adminOnly, shippingController.listZones);
+router.post(
+  '/settings/zones',
+  ...adminOnly,
+  validate(zoneBodySchema, 'body'),
+  shippingController.createZone
+);
+
+/**
+ * @swagger
+ * /api/shipping/settings/zones/match:
+ *   post:
+ *     summary: Probar en qué zona cae una localidad (mismo reconocimiento y precio que la cotización, solo texto)
+ *     tags: [Shipping]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [city, province]
+ *             properties:
+ *               city: { type: string }
+ *               province: { type: string }
+ *               subtotal: { type: number, minimum: 0, default: 0 }
+ *     responses:
+ *       200:
+ *         description: "{ match: { zoneId, zoneName, locality, freeShippingFrom, price } | null, error: { code: LOCALITY_NOT_COVERED | SHIPPING_NOT_CONFIGURED, message } | null }"
+ */
+router.post(
+  '/settings/zones/match',
+  ...adminOnly,
+  validate(matchZoneSchema, 'body'),
+  shippingController.matchZone
+);
+
+/**
+ * @swagger
+ * /api/shipping/settings/zones/{id}:
+ *   put:
+ *     summary: Editar una zona (reemplaza nombre, montos y la lista completa de localidades)
+ *     tags: [Shipping]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             description: Mismo body que POST /api/shipping/settings/zones
+ *     responses:
+ *       200:
+ *         description: Zona actualizada
+ *       404:
+ *         description: ZONE_NOT_FOUND
+ *       409:
+ *         description: ZONE_NAME_TAKEN | LOCALITY_IN_OTHER_ZONE
+ *   delete:
+ *     summary: Borrar una zona (los pedidos conservan su snapshot)
+ *     tags: [Shipping]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: "{ deleted: true }"
+ *       404:
+ *         description: ZONE_NOT_FOUND
+ */
+router.put(
+  '/settings/zones/:id',
+  ...adminOnly,
+  validate(zoneParamsSchema, 'params'),
+  validate(zoneBodySchema, 'body'),
+  shippingController.updateZone
+);
+router.delete(
+  '/settings/zones/:id',
+  ...adminOnly,
+  validate(zoneParamsSchema, 'params'),
+  shippingController.deleteZone
 );
 
 // ============= ADMIN ROUTES =============

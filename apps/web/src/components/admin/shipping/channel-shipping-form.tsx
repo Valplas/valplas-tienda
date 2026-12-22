@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Controller, useFieldArray, useForm, type FieldPath } from 'react-hook-form';
+import { Controller, useFieldArray, useForm, useWatch, type FieldPath } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -49,6 +49,7 @@ interface ChannelShippingFormProps {
 function toFormValues(s: ChannelShippingSettings): ChannelShippingFormData {
   return {
     isActive: s.isActive,
+    pricingMode: s.pricingMode ?? 'per_km',
     carrierId: s.carrierId ?? '',
     pricePerKm: formatNumberInput(s.pricePerKm),
     maxDistanceKm: formatNumberInput(s.maxDistanceKm),
@@ -64,6 +65,7 @@ function toFormValues(s: ChannelShippingSettings): ChannelShippingFormData {
 function toInput(v: ChannelShippingFormData): ChannelShippingInput {
   return {
     is_active: v.isActive,
+    pricing_mode: v.pricingMode,
     carrier_id: v.carrierId || null,
     price_per_km: parseMoneyInput(v.pricePerKm),
     max_distance_km: parseKmInput(v.maxDistanceKm),
@@ -78,6 +80,7 @@ function toInput(v: ChannelShippingFormData): ChannelShippingInput {
 
 const API_FIELD_MAP: Record<string, string> = {
   is_active: 'isActive',
+  pricing_mode: 'pricingMode',
   carrier_id: 'carrierId',
   price_per_km: 'pricePerKm',
   max_distance_km: 'maxDistanceKm',
@@ -135,6 +138,8 @@ export function ChannelShippingForm({
     defaultValues: toFormValues(settings)
   });
   const { fields, append, remove } = useFieldArray({ control, name: 'bands' });
+  const pricingMode = useWatch({ control, name: 'pricingMode' });
+  const perZone = channel === 'bot' && pricingMode === 'per_zone';
 
   const onSubmit = async (values: ChannelShippingFormData) => {
     setLoading(true);
@@ -142,7 +147,7 @@ export function ChannelShippingForm({
       const saved = await updateChannelShipping(channel, toInput(values));
       onSaved(saved);
       reset(toFormValues(saved));
-      toast.success(`Envío por km (${CHANNEL_LABEL[channel]}) guardado`);
+      toast.success(`Envío (${CHANNEL_LABEL[channel]}) guardado`);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'INVALID_CARRIER') {
         setError('carrierId', { message: 'Elegí un transportista activo y no externo' });
@@ -169,7 +174,9 @@ export function ChannelShippingForm({
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-xl">Flete por km ({CHANNEL_LABEL[channel]})</CardTitle>
+        <CardTitle className="text-xl">
+          {channel === 'bot' ? 'Envío' : 'Flete por km'} ({CHANNEL_LABEL[channel]})
+        </CardTitle>
         <Controller
           control={control}
           name="isActive"
@@ -190,6 +197,34 @@ export function ChannelShippingForm({
       </CardHeader>
       <CardContent className="space-y-6">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
+          {channel === 'bot' && (
+            <div className="space-y-2">
+              <Label>Modo de cobro</Label>
+              <Controller
+                control={control}
+                name="pricingMode"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange} disabled={loading}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="per_km">Por km (distancia desde el depósito)</SelectItem>
+                      <SelectItem value="per_zone">Por zona (según la localidad)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+              {perZone && (
+                <p className="text-sm text-muted-foreground">
+                  El bot cobra el costo fijo de la zona de la localidad, gratis desde la compra
+                  mínima de la zona. Las zonas se cargan abajo.
+                </p>
+              )}
+              <FieldError message={errors.pricingMode?.message} />
+            </div>
+          )}
+
           <div className="space-y-2">
             <Label>Transportista</Label>
             <Controller
@@ -213,30 +248,32 @@ export function ChannelShippingForm({
             <FieldError message={errors.carrierId?.message} />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor={`price-${channel}`}>Precio por km ($)</Label>
-              <Input
-                id={`price-${channel}`}
-                inputMode="decimal"
-                placeholder="2000"
-                disabled={loading}
-                {...register('pricePerKm')}
-              />
-              <FieldError message={errors.pricePerKm?.message} />
+          {!perZone && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor={`price-${channel}`}>Precio por km ($)</Label>
+                <Input
+                  id={`price-${channel}`}
+                  inputMode="decimal"
+                  placeholder="2000"
+                  disabled={loading}
+                  {...register('pricePerKm')}
+                />
+                <FieldError message={errors.pricePerKm?.message} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`maxkm-${channel}`}>Distancia máxima (km)</Label>
+                <Input
+                  id={`maxkm-${channel}`}
+                  inputMode="decimal"
+                  placeholder="300"
+                  disabled={loading}
+                  {...register('maxDistanceKm')}
+                />
+                <FieldError message={errors.maxDistanceKm?.message} />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor={`maxkm-${channel}`}>Distancia máxima (km)</Label>
-              <Input
-                id={`maxkm-${channel}`}
-                inputMode="decimal"
-                placeholder="300"
-                disabled={loading}
-                {...register('maxDistanceKm')}
-              />
-              <FieldError message={errors.maxDistanceKm?.message} />
-            </div>
-          </div>
+          )}
 
           <div className="space-y-2">
             <Label>Días estimados</Label>
@@ -263,58 +300,60 @@ export function ChannelShippingForm({
             <FieldError message={errors.estimatedDaysMax?.message} />
           </div>
 
-          <div className="space-y-3">
-            <Label>Envío gratis</Label>
-            {fields.map((field, index) => (
-              <div key={field.id} className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm">Hasta</span>
-                  <Input
-                    inputMode="decimal"
-                    aria-label={`Tramo ${index + 1}: hasta km`}
-                    className="w-24"
-                    disabled={loading}
-                    {...register(`bands.${index}.maxKm` as const)}
-                  />
-                  <span className="text-sm">km comprando desde $</span>
-                  <Input
-                    inputMode="decimal"
-                    aria-label={`Tramo ${index + 1}: monto mínimo`}
-                    className="w-32"
-                    disabled={loading}
-                    {...register(`bands.${index}.minAmount` as const)}
-                  />
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
-                    aria-label={`Quitar tramo ${index + 1}`}
-                    onClick={() => remove(index)}
-                    disabled={loading}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+          {!perZone && (
+            <div className="space-y-3">
+              <Label>Envío gratis</Label>
+              {fields.map((field, index) => (
+                <div key={field.id} className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm">Hasta</span>
+                    <Input
+                      inputMode="decimal"
+                      aria-label={`Tramo ${index + 1}: hasta km`}
+                      className="w-24"
+                      disabled={loading}
+                      {...register(`bands.${index}.maxKm` as const)}
+                    />
+                    <span className="text-sm">km comprando desde $</span>
+                    <Input
+                      inputMode="decimal"
+                      aria-label={`Tramo ${index + 1}: monto mínimo`}
+                      className="w-32"
+                      disabled={loading}
+                      {...register(`bands.${index}.minAmount` as const)}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+                      aria-label={`Quitar tramo ${index + 1}`}
+                      onClick={() => remove(index)}
+                      disabled={loading}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <FieldError message={errors.bands?.[index]?.maxKm?.message} />
+                  <FieldError message={errors.bands?.[index]?.minAmount?.message} />
                 </div>
-                <FieldError message={errors.bands?.[index]?.maxKm?.message} />
-                <FieldError message={errors.bands?.[index]?.minAmount?.message} />
+              ))}
+              <FieldError message={bandsError} />
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => append({ maxKm: '', minAmount: '' })}
+                  disabled={loading || fields.length >= MAX_BANDS}
+                >
+                  <Plus className="h-4 w-4 mr-1" />
+                  Agregar tramo
+                </Button>
+                <span className="text-sm text-muted-foreground">Más lejos: siempre se cobra</span>
               </div>
-            ))}
-            <FieldError message={bandsError} />
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => append({ maxKm: '', minAmount: '' })}
-                disabled={loading || fields.length >= MAX_BANDS}
-              >
-                <Plus className="h-4 w-4 mr-1" />
-                Agregar tramo
-              </Button>
-              <span className="text-sm text-muted-foreground">Más lejos: siempre se cobra</span>
             </div>
-          </div>
+          )}
 
           <div className="flex justify-end">
             <Button type="submit" disabled={loading}>
@@ -324,7 +363,7 @@ export function ChannelShippingForm({
           </div>
         </form>
 
-        <ShippingSimulator channel={channel} />
+        {!perZone && <ShippingSimulator channel={channel} />}
       </CardContent>
     </Card>
   );

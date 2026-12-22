@@ -25,6 +25,8 @@ import { priceOrderItems, pricingProblemToError } from '../orders/order-pricing.
 import { expandBotItems, findUnitsPlanMismatches } from './bot-units.js';
 import { createPaymentLinkForOrder } from '../orders/order-payment.js';
 import { quoteShipping } from '../shipping/shipping-quote.js';
+import * as shippingSettingsRepository from '../shipping/shipping-settings.repository.js';
+import * as shippingZonesRepository from '../shipping/shipping-zones.repository.js';
 import type { Order, OrderWithDetails } from '../orders/order.types.js';
 import type { User } from '../users/user.types.js';
 import type { UserAddress } from '../addresses/address.types.js';
@@ -38,7 +40,8 @@ import {
   toBotProduct,
   toBotQuoteLine,
   type BotQuoteLine,
-  toBotShippingOption
+  toBotShippingOption,
+  toBotShippingZone
 } from './bot.mappers.js';
 import type {
   CatalogProductsQuery,
@@ -64,8 +67,26 @@ export async function getCatalogStatus() {
   };
 }
 
+/**
+ * Información del negocio. Con el envío del bot por zona suma `shipping_zones` (zonas activas) y
+ * deja en null la compra mínima y el envío gratis generales: son montos únicos y contradicen a
+ * las zonas.
+ */
 export async function getStoreInfo() {
-  return settingsService.getStoreInfo();
+  const [info, shipping] = await Promise.all([
+    settingsService.getStoreInfo(),
+    shippingSettingsRepository.findChannelSettings('bot')
+  ]);
+  if (!shipping.is_active || shipping.pricing_mode !== 'per_zone') {
+    return { ...info, shipping_zones: [] };
+  }
+  const zones = await shippingZonesRepository.findActiveZones();
+  return {
+    ...info,
+    minimum_order: null,
+    free_shipping_from: null,
+    shipping_zones: zones.map(toBotShippingZone)
+  };
 }
 
 export async function listCategories() {
