@@ -301,6 +301,10 @@ export function StoreInfoForm({ storeInfo, onChange }: StoreInfoFormProps) {
           {...register('freeShippingFrom')}
         />
       </div>
+      <p className="-mt-2 text-xs text-muted-foreground">
+        Con el envío del bot por zona, el bot no informa el pedido mínimo ni el envío gratis
+        generales: usa la compra mínima de cada zona.
+      </p>
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Medios de pago</legend>

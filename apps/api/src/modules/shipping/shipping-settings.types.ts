@@ -3,9 +3,13 @@ import type { FreeShippingBand } from './distance-pricing.js';
 
 export type ShippingChannel = PriceChannel;
 
+/** Cómo se cobra el envío del canal: por km desde el depósito o por zona (solo bot). */
+export type PricingMode = 'per_km' | 'per_zone';
+
 export interface ChannelShippingSettings {
   channel: ShippingChannel;
   is_active: boolean;
+  pricing_mode: PricingMode;
   carrier_id: string | null;
   carrier_name: string | null;
   /** El transportista asignado existe, está activo y no fue borrado (false si no hay). */

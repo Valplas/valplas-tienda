@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ARGENTINA_PROVINCES } from '../addresses/address.validators.js';
 
 const channelEnum = z.enum(['web', 'bot']);
 
@@ -24,6 +25,8 @@ const dayCount = z.number().int().min(1).max(60).nullable();
 export const updateChannelSettingsSchema = z
   .object({
     is_active: z.boolean(),
+    /** Sin el campo se conserva el modo actual (clientes viejos del panel no lo mandan). */
+    pricing_mode: z.enum(['per_km', 'per_zone']).optional(),
     carrier_id: z.string().uuid().nullable(),
     price_per_km: z.number().positive().max(10_000_000).nullable(),
     max_distance_km: z
@@ -41,6 +44,10 @@ export const updateChannelSettingsSchema = z
       if (!value.carrier_id) {
         ctx.addIssue({ code: 'custom', path: ['carrier_id'], message: 'Requerido para activar' });
       }
+    }
+    // Por zona no usa precio por km ni distancia máxima. Sin pricing_mode el modo es el actual,
+    // que el schema no conoce: lo valida el dominio (updateChannel) con el modo resuelto.
+    if (value.is_active && value.pricing_mode === 'per_km') {
       if (value.price_per_km === null) {
         ctx.addIssue({ code: 'custom', path: ['price_per_km'], message: 'Requerido para activar' });
       }
@@ -81,3 +88,35 @@ export const updateChannelSettingsSchema = z
   });
 
 export type UpdateChannelSettingsBody = z.infer<typeof updateChannelSettingsSchema>;
+
+// ============= ZONAS (canal bot) =============
+
+const money = z.number().min(0).max(100_000_000);
+
+export const zoneParamsSchema = z.object({ id: z.string().uuid() });
+
+export const zoneBodySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  free_shipping_from: money,
+  /** null = sin dato: por debajo de la compra mínima no se cotiza. */
+  price: money.positive().nullable(),
+  is_active: z.boolean().default(true),
+  sort_order: z.number().int().min(0).max(10_000).optional(),
+  localities: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(100),
+        province: z.enum(ARGENTINA_PROVINCES)
+      })
+    )
+    .min(1, 'Cargá al menos una localidad')
+    .max(200)
+});
+
+export type ZoneBody = z.infer<typeof zoneBodySchema>;
+
+export const matchZoneSchema = z.object({
+  city: z.string().trim().min(1).max(100),
+  province: z.enum(ARGENTINA_PROVINCES),
+  subtotal: z.number().min(0).default(0)
+});

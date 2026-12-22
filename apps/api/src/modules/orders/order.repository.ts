@@ -18,6 +18,7 @@ import type {
 import type { User } from '../users/user.types.js';
 import { INACTIVE_SHIPMENT_STATUSES } from '../shipments/shipment.types.js';
 import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
+import type { ShippingPricingSnapshot } from '../shipping/shipping-quote.js';
 import type { ShipmentWithEvents } from '../shipments/shipment.types.js';
 import { fromBoundSql, toBoundSql } from '../../shared/utils/date-range.js';
 import {
@@ -430,6 +431,10 @@ export async function findOrderWithDetails(id: string): Promise<OrderWithDetails
         route_distance_m: null,
         route_origin_place_id: null,
         route_computed_at: null,
+        geo_locality: null,
+        geo_partido: null,
+        geo_province: null,
+        geo_components_at: null,
         notes: null,
         is_default: false,
         is_active: true,
@@ -466,16 +471,10 @@ export interface OrderShippingSnapshot {
   shipping_province: string;
   shipping_postcode: string;
   carrier_name: string;
-  /** Distancia cotizada y regla aplicada; se guardan en las columnas shipping_* del pedido. */
-  shipping_distance: ShippingDistanceSnapshot | null;
+  /** Regla cobrada (por km o por zona); se guarda en las columnas shipping_* del pedido. */
+  shipping_pricing: ShippingPricingSnapshot | null;
   /** Punto de WhatsApp de la dirección cotizada (null si Google la ubicó). */
   shipping_point: GeoPoint | null;
-}
-
-export interface ShippingDistanceSnapshot {
-  distance_km: number;
-  price_per_km: number;
-  free_shipping_from: number | null;
 }
 
 export interface CreateOrderChannelOptions {
@@ -515,9 +514,9 @@ export async function createOrder(
         shipping_city, shipping_province, shipping_postcode,
         carrier_name, payment_method, customer_notes, sales_channel, client_reference,
         shipping_distance_km, shipping_price_per_km, shipping_free_from,
-        shipping_latitude, shipping_longitude
+        shipping_latitude, shipping_longitude, shipping_zone_name, shipping_zone_locality
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
       RETURNING *`,
       [
         orderNumber,
@@ -540,11 +539,13 @@ export async function createOrder(
         data.notes || null,
         channel,
         options.clientReference ?? null,
-        snapshot.shipping_distance?.distance_km ?? null,
-        snapshot.shipping_distance?.price_per_km ?? null,
-        snapshot.shipping_distance?.free_shipping_from ?? null,
+        snapshot.shipping_pricing?.distance_km ?? null,
+        snapshot.shipping_pricing?.price_per_km ?? null,
+        snapshot.shipping_pricing?.free_shipping_from ?? null,
         snapshot.shipping_point?.latitude ?? null,
-        snapshot.shipping_point?.longitude ?? null
+        snapshot.shipping_point?.longitude ?? null,
+        snapshot.shipping_pricing?.zone_name ?? null,
+        snapshot.shipping_pricing?.zone_locality ?? null
       ]
     );
 
@@ -953,9 +954,9 @@ interface UpdateAdminOrderData {
   shipping_point: GeoPoint | null;
   /** null = se mantiene el costo de envío actual de la orden */
   shipping_cost: number | null;
-  /** Solo con recotización: carrier del canal y distancia cotizada (sobrescriben los del pedido). */
+  /** Solo con recotización: carrier del canal y regla cotizada (sobrescriben los del pedido). */
   shipping_carrier_id?: string;
-  shipping_distance?: ShippingDistanceSnapshot | null;
+  shipping_pricing?: ShippingPricingSnapshot | null;
   carrier_name?: string;
   /** Detalle para order_status_history */
   history_note: string;
@@ -1058,18 +1059,15 @@ export async function updateAdminOrder(
     const shippingCost = data.shipping_cost ?? Number(order.shipping_cost);
     const total = Math.round((subtotal + shippingCost) * 100) / 100;
 
-    // Recotización: sobrescribe carrier y distancia; sin ella se conservan los del pedido
-    const requote = data.shipping_distance !== undefined;
+    // Recotización: sobrescribe carrier y regla cobrada; sin ella se conservan los del pedido
+    const requote = data.shipping_pricing !== undefined;
     const carrierId = data.shipping_carrier_id ?? order.shipping_carrier_id;
-    const distanceKm = requote
-      ? (data.shipping_distance?.distance_km ?? null)
-      : order.shipping_distance_km;
-    const pricePerKm = requote
-      ? (data.shipping_distance?.price_per_km ?? null)
-      : order.shipping_price_per_km;
-    const freeFrom = requote
-      ? (data.shipping_distance?.free_shipping_from ?? null)
-      : order.shipping_free_from;
+    const pricing = data.shipping_pricing ?? null;
+    const distanceKm = requote ? (pricing?.distance_km ?? null) : order.shipping_distance_km;
+    const pricePerKm = requote ? (pricing?.price_per_km ?? null) : order.shipping_price_per_km;
+    const freeFrom = requote ? (pricing?.free_shipping_from ?? null) : order.shipping_free_from;
+    const zoneName = requote ? (pricing?.zone_name ?? null) : order.shipping_zone_name;
+    const zoneLocality = requote ? (pricing?.zone_locality ?? null) : order.shipping_zone_locality;
 
     // Update the order record
     const updatedResult = await client.query<Order>(
@@ -1083,6 +1081,7 @@ export async function updateAdminOrder(
            shipping_floor = $7, shipping_apartment = $8,
            shipping_city = $9, shipping_province = $10, shipping_postcode = $11,
            shipping_latitude = $18, shipping_longitude = $19,
+           shipping_zone_name = $20, shipping_zone_locality = $21,
            updated_at = NOW()
        WHERE id = $12
        RETURNING *`,
@@ -1105,7 +1104,9 @@ export async function updateAdminOrder(
         freeFrom,
         data.carrier_name ?? order.carrier_name,
         data.shipping_point?.latitude ?? null,
-        data.shipping_point?.longitude ?? null
+        data.shipping_point?.longitude ?? null,
+        zoneName,
+        zoneLocality
       ]
     );
 

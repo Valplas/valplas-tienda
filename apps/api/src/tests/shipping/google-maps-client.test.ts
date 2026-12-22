@@ -9,7 +9,9 @@ import {
   drivingDistanceMeters,
   drivingDistanceMetersToPoint,
   geocodeAddress,
-  geocodeText
+  geocodePlaceComponents,
+  geocodeText,
+  reverseGeocode
 } from '../../infrastructure/external/google-maps/client.js';
 import { logger } from '../../infrastructure/logger/index.js';
 import { GoogleMapsUnavailableError } from '../../infrastructure/external/google-maps/errors.js';
@@ -85,7 +87,11 @@ describe('geocodeAddress', () => {
 
   it.each(['ROOFTOP', 'RANGE_INTERPOLATED'])('%s → located', async (t) => {
     fetchMock.mockResolvedValue(geo('OK', t));
-    expect(await geocodeAddress(parts)).toEqual({ status: 'located', placeId: 'pid-1' });
+    expect(await geocodeAddress(parts)).toEqual({
+      status: 'located',
+      placeId: 'pid-1',
+      components: { locality: null, partido: null, province: null }
+    });
   });
 
   it('ROOFTOP con partial_match true → not_found y lo registra sin la dirección ni la clave', async () => {
@@ -101,7 +107,11 @@ describe('geocodeAddress', () => {
 
   it('ROOFTOP con partial_match false → located', async () => {
     fetchMock.mockResolvedValue(geo('OK', 'ROOFTOP', false));
-    expect(await geocodeAddress(parts)).toEqual({ status: 'located', placeId: 'pid-1' });
+    expect(await geocodeAddress(parts)).toEqual({
+      status: 'located',
+      placeId: 'pid-1',
+      components: { locality: null, partido: null, province: null }
+    });
   });
 
   it.each(['GEOMETRIC_CENTER', 'APPROXIMATE'])('%s → not_found', async (t) => {
@@ -256,5 +266,102 @@ describe('drivingDistanceMetersToPoint', () => {
     expect(
       await drivingDistanceMetersToPoint('depot', { latitude: -34.6, longitude: -58.3 })
     ).toBeNull();
+  });
+});
+
+const COMPONENTS = [
+  { long_name: '500', types: ['street_number'] },
+  { long_name: 'Paso del Rey', types: ['locality', 'political'] },
+  { long_name: 'Moreno Partido', types: ['administrative_area_level_2', 'political'] },
+  { long_name: 'Provincia de Buenos Aires', types: ['administrative_area_level_1', 'political'] },
+  { long_name: 'Argentina', types: ['country', 'political'] }
+];
+
+function geoWithComponents(extra: Record<string, unknown> = {}) {
+  return jsonResponse({
+    status: 'OK',
+    results: [
+      {
+        place_id: 'pid-1',
+        geometry: { location_type: 'ROOFTOP' },
+        address_components: COMPONENTS,
+        ...extra
+      }
+    ]
+  });
+}
+
+const EXPECTED_COMPONENTS = {
+  locality: 'Paso del Rey',
+  partido: 'Moreno Partido',
+  province: 'Provincia de Buenos Aires'
+};
+
+describe('componentes de la dirección (respaldo de zonas)', () => {
+  it('geocodeAddress devuelve localidad, partido y provincia cuando ubica', async () => {
+    fetchMock.mockResolvedValue(geoWithComponents());
+    expect(await geocodeAddress(parts)).toEqual({
+      status: 'located',
+      placeId: 'pid-1',
+      components: EXPECTED_COMPONENTS
+    });
+  });
+
+  it('una coincidencia parcial no devuelve componentes', async () => {
+    fetchMock.mockResolvedValue(geoWithComponents({ partial_match: true }));
+    expect(await geocodeAddress(parts)).toEqual({ status: 'not_found' });
+  });
+
+  it('sin locality usa sublocality', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        status: 'OK',
+        results: [
+          {
+            place_id: 'pid-1',
+            geometry: { location_type: 'ROOFTOP' },
+            address_components: [
+              { long_name: 'Palermo', types: ['sublocality_level_1', 'sublocality', 'political'] },
+              {
+                long_name: 'Ciudad Autónoma de Buenos Aires',
+                types: ['administrative_area_level_1', 'political']
+              }
+            ]
+          }
+        ]
+      })
+    );
+    const result = await geocodeAddress(parts);
+    expect(result.status === 'located' && result.components).toEqual({
+      locality: 'Palermo',
+      partido: null,
+      province: 'Ciudad Autónoma de Buenos Aires'
+    });
+  });
+
+  it('reverseGeocode consulta por latlng y devuelve los componentes', async () => {
+    fetchMock.mockResolvedValue(geoWithComponents());
+    expect(await reverseGeocode({ latitude: -34.6, longitude: -58.8 })).toEqual(
+      EXPECTED_COMPONENTS
+    );
+    const url = new URL(fetchMock.mock.calls[0][0] as string);
+    expect(url.searchParams.get('latlng')).toBe('-34.6,-58.8');
+    expect(url.searchParams.get('language')).toBe('es');
+    expect(url.searchParams.get('key')).toBe('test-key');
+    expect(url.searchParams.get('address')).toBeNull();
+  });
+
+  it('geocodePlaceComponents consulta por place_id', async () => {
+    fetchMock.mockResolvedValue(geoWithComponents());
+    expect(await geocodePlaceComponents('pid-1')).toEqual(EXPECTED_COMPONENTS);
+    const url = new URL(fetchMock.mock.calls[0][0] as string);
+    expect(url.searchParams.get('place_id')).toBe('pid-1');
+  });
+
+  it('ZERO_RESULTS → null; errores de Google se propagan', async () => {
+    fetchMock.mockResolvedValue(geo('ZERO_RESULTS'));
+    expect(await reverseGeocode({ latitude: -34.6, longitude: -58.8 })).toBeNull();
+    fetchMock.mockResolvedValue(jsonResponse({}, 500));
+    expect(await reasonOf(geocodePlaceComponents('pid-1'))).toBe('http');
   });
 });

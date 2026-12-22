@@ -346,7 +346,7 @@ export default function PedidoDetailPage({
                 {order.shippingCost === 0 ? 'Gratis' : formatCurrency(order.shippingCost)}
               </span>
             </div>
-            {order.shippingDistanceKm != null && (
+            {formatShippingBreakdown(order) && (
               <p className="text-xs text-muted-foreground text-right">
                 {formatShippingBreakdown(order)}
               </p>

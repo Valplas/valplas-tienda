@@ -39,6 +39,7 @@ describe('shipping-settings.repository (SQL real, con ROLLBACK)', () => {
         'web',
         {
           is_active: current.is_active,
+          pricing_mode: current.pricing_mode,
           carrier_id: current.carrier_id,
           price_per_km: 2500,
           max_distance_km: current.max_distance_km,
@@ -82,6 +83,7 @@ describe('shipping-settings.repository (SQL real, con ROLLBACK)', () => {
         'web',
         {
           is_active: false,
+          pricing_mode: 'per_km',
           carrier_id: null,
           price_per_km: 1111,
           max_distance_km: null,

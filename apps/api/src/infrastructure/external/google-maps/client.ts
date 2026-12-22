@@ -6,7 +6,7 @@
 import { env } from '../../../env.js';
 import { logger } from '../../logger/index.js';
 import { GoogleMapsUnavailableError, type GoogleMapsUnavailableReason } from './errors.js';
-import type { GeoPoint, GeocodeAddressParts, GeocodeResult } from './types.js';
+import type { GeoComponents, GeoPoint, GeocodeAddressParts, GeocodeResult } from './types.js';
 
 const GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
@@ -50,34 +50,46 @@ async function readJson(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
-async function geocode(address: string): Promise<GeocodeResult> {
+interface GeocodeApiResult {
+  place_id?: string;
+  partial_match?: boolean;
+  geometry?: { location_type?: string };
+  address_components?: Array<{ long_name?: string; types?: string[] }>;
+}
+
+/** Llama a Geocoding con los params dados; [] si no hay resultados. Errores → GoogleMapsUnavailableError. */
+async function geocodeRequest(params: Record<string, string>): Promise<GeocodeApiResult[]> {
   const key = getKey();
-  const params = new URLSearchParams({
-    address,
-    components: 'country:AR',
-    region: 'ar',
-    language: 'es',
-    key
-  });
-  const res = await doFetch(`${GEOCODE_URL}?${params.toString()}`, { method: 'GET' });
+  const search = new URLSearchParams({ ...params, language: 'es', key });
+  const res = await doFetch(`${GEOCODE_URL}?${search.toString()}`, { method: 'GET' });
   const body = await readJson(res);
   const status = body.status;
 
-  if (status === 'ZERO_RESULTS') return { status: 'not_found' };
+  if (status === 'ZERO_RESULTS') return [];
   if (status === 'REQUEST_DENIED') return fail('denied', 'REQUEST_DENIED');
   if (status === 'OVER_QUERY_LIMIT' || status === 'OVER_DAILY_LIMIT') {
     return fail('quota', String(status));
   }
   if (status !== 'OK') return fail('unknown', `status ${String(status)}`);
+  return (body.results as GeocodeApiResult[] | undefined) ?? [];
+}
 
-  const results = body.results as
-    | Array<{
-        place_id?: string;
-        partial_match?: boolean;
-        geometry?: { location_type?: string };
-      }>
-    | undefined;
-  const first = results?.[0];
+function parseComponents(result: GeocodeApiResult): GeoComponents {
+  const list = result.address_components ?? [];
+  const find = (...types: string[]) =>
+    types
+      .map((type) => list.find((c) => c.types?.includes(type))?.long_name)
+      .find((name): name is string => typeof name === 'string' && name.trim() !== '') ?? null;
+  return {
+    locality: find('locality', 'sublocality_level_1', 'sublocality'),
+    partido: find('administrative_area_level_2'),
+    province: find('administrative_area_level_1')
+  };
+}
+
+async function geocode(address: string): Promise<GeocodeResult> {
+  const results = await geocodeRequest({ address, components: 'country:AR', region: 'ar' });
+  const first = results[0];
   if (!first) return { status: 'not_found' };
   // Coincidencia parcial: Google resolvió otra calle/localidad; no se puede tomar como la dirección
   if (first.partial_match === true) {
@@ -91,7 +103,7 @@ async function geocode(address: string): Promise<GeocodeResult> {
     first.geometry?.location_type &&
     PRECISE_LOCATION_TYPES.has(first.geometry.location_type)
   ) {
-    return { status: 'located', placeId: first.place_id };
+    return { status: 'located', placeId: first.place_id, components: parseComponents(first) };
   }
   return { status: 'not_found' };
 }
@@ -107,6 +119,18 @@ export async function geocodeAddress(parts: GeocodeAddressParts): Promise<Geocod
 
 export async function geocodeText(text: string): Promise<GeocodeResult> {
   return geocode(text);
+}
+
+/** Localidad/partido/provincia de un punto (ubicación de WhatsApp); null si Google no lo conoce. */
+export async function reverseGeocode(point: GeoPoint): Promise<GeoComponents | null> {
+  const results = await geocodeRequest({ latlng: `${point.latitude},${point.longitude}` });
+  return results[0] ? parseComponents(results[0]) : null;
+}
+
+/** Localidad/partido/provincia de un lugar ya ubicado (place_id guardado); null si no existe. */
+export async function geocodePlaceComponents(placeId: string): Promise<GeoComponents | null> {
+  const results = await geocodeRequest({ place_id: placeId });
+  return results[0] ? parseComponents(results[0]) : null;
 }
 
 type RouteDestination = { placeId: string } | { location: { latLng: GeoPoint } };

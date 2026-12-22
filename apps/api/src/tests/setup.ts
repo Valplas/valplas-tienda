@@ -15,6 +15,7 @@ import { afterEach, vi } from 'vitest';
 import { query } from '../infrastructure/database/client.js';
 import { googleMapsFake } from './fakes/google-maps.fake.js';
 import { shippingSettingsFake } from './fakes/shipping-settings.fake.js';
+import { shippingZonesFake } from './fakes/shipping-zones.fake.js';
 
 // Ningún test llama a Google real: todo el módulo se reemplaza por el fake.
 vi.mock(
@@ -28,6 +29,12 @@ vi.mock(
   () => import('./fakes/shipping-settings.fake.js')
 );
 
+// Tampoco las zonas de envío reales: el repositorio de zonas también es un fake en memoria.
+vi.mock(
+  '../modules/shipping/shipping-zones.repository.js',
+  () => import('./fakes/shipping-zones.fake.js')
+);
+
 const TEST_USER_MATCH = "(email LIKE '%@vitest.local' OR email LIKE 'vitest.%@sinmail.local')";
 const TEST_USERS = `SELECT id FROM users WHERE ${TEST_USER_MATCH}
   OR merged_into_id IN (SELECT id FROM users WHERE ${TEST_USER_MATCH})`;
@@ -36,6 +43,7 @@ const TEST_ORDERS = `SELECT id FROM orders WHERE user_id IN (${TEST_USERS})`;
 afterEach(async () => {
   googleMapsFake.reset();
   shippingSettingsFake.reset();
+  shippingZonesFake.reset();
   // Orden: hijos → padres (FKs sin CASCADE en varios casos)
   await query(`DELETE FROM refresh_tokens WHERE user_id IN (${TEST_USERS})`);
   await query(`DELETE FROM order_items WHERE order_id IN (${TEST_ORDERS})`);

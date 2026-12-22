@@ -30,6 +30,7 @@ import { CarrierForm } from '@/components/admin/carrier-form';
 import { DepotCard } from '@/components/admin/shipping/depot-card';
 import { ChannelShippingForm } from '@/components/admin/shipping/channel-shipping-form';
 import { ShipmentIntegrationsCard } from '@/components/admin/shipping/shipment-integrations-card';
+import { ShippingZonesCard } from '@/components/admin/shipping/shipping-zones-card';
 import { CarrierFormData } from '@/lib/validations/shipping';
 import {
   AlertDialog,
@@ -147,7 +148,8 @@ export default function EnviosPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Envíos</h1>
         <p className="text-muted-foreground mt-2">
-          Configurá el depósito, el flete por km de cada canal y los transportistas
+          Configurá el depósito, el cobro de envío de cada canal (por km, o por zona en el bot) y
+          los transportistas
         </p>
       </div>
 
@@ -163,13 +165,16 @@ export default function EnviosPage() {
               <TabsTrigger value="bot">Bot WhatsApp</TabsTrigger>
             </TabsList>
             {(['web', 'bot'] as const).map((channel) => (
-              <TabsContent key={channel} value={channel}>
+              <TabsContent key={channel} value={channel} className="space-y-6">
                 <ChannelShippingForm
                   channel={channel}
                   settings={channels[channel]}
                   carriers={channelCarriers}
                   onSaved={(saved) => setChannels((prev) => prev && { ...prev, [channel]: saved })}
                 />
+                {channel === 'bot' && (
+                  <ShippingZonesCard inUse={channels.bot.pricingMode === 'per_zone'} />
+                )}
               </TabsContent>
             ))}
           </Tabs>

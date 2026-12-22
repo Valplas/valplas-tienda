@@ -41,7 +41,7 @@ function toShippingOption(option: ShippingQuoteOption): ShippingOption {
     carrierId: option.carrierId,
     carrierName: option.carrierName,
     cost: option.price,
-    distanceKm: option.distanceKm,
+    distanceKm: option.distanceKm ?? null,
     estimatedDaysMin: option.estimatedDaysMin,
     estimatedDaysMax: option.estimatedDaysMax
   };

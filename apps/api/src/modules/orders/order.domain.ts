@@ -2,7 +2,11 @@
 
 import * as orderRepository from './order.repository.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
-import { quoteShipping, quoteErrorToAppError } from '../shipping/shipping-quote.js';
+import {
+  quoteShipping,
+  quoteErrorToAppError,
+  toPricingSnapshot
+} from '../shipping/shipping-quote.js';
 import { formatKm } from '../shipping/distance-pricing.js';
 import { pinnedPoint } from '../shipping/address-distance.js';
 import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
@@ -250,11 +254,7 @@ export async function createOrder(
       shipping_province: address.province,
       shipping_postcode: address.postcode,
       carrier_name: carrier.name,
-      shipping_distance: {
-        distance_km: option.distance_km,
-        price_per_km: option.price_per_km,
-        free_shipping_from: option.free_shipping_from
-      },
+      shipping_pricing: toPricingSnapshot(option),
       shipping_point: pinnedPoint(address)
     },
     { channel: options.channel, clientReference: options.clientReference }
@@ -618,6 +618,8 @@ export function buildAdminEditNote(params: {
   newShippingCost: number | null;
   /** Km cobrados en la recotización por distancia */
   newDistanceKm?: number | null;
+  /** Zona cobrada en la recotización por zona */
+  newZoneName?: string | null;
   /** El punto de entrega (pin de WhatsApp) cambió */
   pointChanged?: boolean;
 }): string {
@@ -633,10 +635,14 @@ export function buildAdminEditNote(params: {
           : diff < 0
             ? `diferencia a favor del cliente: ${formatArs(-diff)}`
             : 'sin diferencia';
+      const rule =
+        params.newDistanceKm != null
+          ? `${formatKm(params.newDistanceKm)} km, `
+          : params.newZoneName
+            ? `zona ${params.newZoneName}, `
+            : '';
       parts.push(
-        `Envío recalculado${params.carrierName ? ` (${params.carrierName})` : ''}: ${formatArs(params.currentShippingCost)} → ${formatArs(params.newShippingCost)} (${
-          params.newDistanceKm != null ? `${formatKm(params.newDistanceKm)} km, ` : ''
-        }${diffText})`
+        `Envío recalculado${params.carrierName ? ` (${params.carrierName})` : ''}: ${formatArs(params.currentShippingCost)} → ${formatArs(params.newShippingCost)} (${rule}${diffText})`
       );
     } else if (params.carrierName) {
       parts.push(`Envío: se mantiene el costo de ${formatArs(params.currentShippingCost)}`);
@@ -820,11 +826,7 @@ export async function updateAdminOrder(
       ...(requote && {
         shipping_carrier_id: requote.carrier_id,
         carrier_name: requote.carrier_name,
-        shipping_distance: {
-          distance_km: requote.distance_km,
-          price_per_km: requote.price_per_km,
-          free_shipping_from: requote.free_shipping_from
-        }
+        shipping_pricing: toPricingSnapshot(requote)
       }),
       history_note: buildAdminEditNote({
         previousAddress: formatOrderAddress(order),
@@ -833,7 +835,8 @@ export async function updateAdminOrder(
         carrierName: requote?.carrier_name ?? carrier?.name ?? null,
         currentShippingCost,
         newShippingCost,
-        newDistanceKm: requote?.distance_km ?? null
+        newDistanceKm: requote?.pricing_mode === 'per_km' ? requote.distance_km : null,
+        newZoneName: requote?.pricing_mode === 'per_zone' ? requote.zone_name : null
       })
     },
     adminId

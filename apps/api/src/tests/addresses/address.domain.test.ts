@@ -54,7 +54,8 @@ describe('createAddress', () => {
     await expect(addressDomain.createAddress(USER_ID, INPUT)).resolves.toEqual({
       ...ADDRESS,
       is_deliverable: true,
-      distance_km: null
+      distance_km: null,
+      zone_name: null
     });
     expect(addressRepository.createAddress).toHaveBeenCalledWith(
       USER_ID,

@@ -38,6 +38,9 @@ export interface Order {
   shipping_distance_km: number | null;
   shipping_price_per_km: number | null;
   shipping_free_from: number | null;
+  /** Cobro por zona (bot): zona y localidad cobradas; null si se cobró por km. */
+  shipping_zone_name: string | null;
+  shipping_zone_locality: string | null;
   /** Punto de envío (dirección ubicada con la ubicación de WhatsApp); null si se ubicó con Google. */
   shipping_latitude: number | null;
   shipping_longitude: number | null;

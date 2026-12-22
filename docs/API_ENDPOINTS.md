@@ -207,22 +207,28 @@ respuestas, en camelCase.
 
 ## 🚚 Shipping
 
-| Method | Endpoint                   | Auth | Roles        | Description                                                               |
-| ------ | -------------------------- | ---- | ------------ | ------------------------------------------------------------------------- |
-| GET    | `/shipping/quote`          | ❌   | -            | Cotizar envío (público)                                                   |
-| GET    | `/shipping/zones`          | ✅   | admin, owner | Listar zonas de envío                                                     |
-| POST   | `/shipping/zones`          | ✅   | admin, owner | Crear zona de envío                                                       |
-| PATCH  | `/shipping/zones/:id`      | ✅   | admin, owner | Actualizar zona                                                           |
-| DELETE | `/shipping/zones/:id`      | ✅   | admin, owner | Eliminar zona                                                             |
-| GET    | `/shipping/carriers`       | ❌   | -            | Transportistas activos y propios (sin integraciones externas ni `config`) |
-| GET    | `/shipping/admin/carriers` | ✅   | admin, owner | Listar todos los transportistas                                           |
-| POST   | `/shipping/carriers`       | ✅   | admin, owner | Crear transportista                                                       |
-| PATCH  | `/shipping/carriers/:id`   | ✅   | admin, owner | Actualizar transportista                                                  |
-| DELETE | `/shipping/carriers/:id`   | ✅   | admin, owner | Eliminar transportista                                                    |
-| GET    | `/shipping/rates`          | ✅   | admin, owner | Listar tarifas                                                            |
-| POST   | `/shipping/rates`          | ✅   | admin, owner | Crear tarifa                                                              |
-| PATCH  | `/shipping/rates/:id`      | ✅   | admin, owner | Actualizar tarifa                                                         |
-| DELETE | `/shipping/rates/:id`      | ✅   | admin, owner | Eliminar tarifa                                                           |
+Envío por km desde el depósito, configurable por canal (web / bot). El bot puede cobrar **por zona**
+(`pricing_mode: "per_zone"`): zonas con localidades, compra mínima para envío gratis y costo fijo. Las
+zonas y tarifas por código postal viejas ya no existen.
+
+| Method | Endpoint                               | Auth | Roles        | Description                                                                                     |
+| ------ | -------------------------------------- | ---- | ------------ | ----------------------------------------------------------------------------------------------- |
+| GET    | `/shipping/quote`                      | ✅   | -            | Cotizar envío a una dirección guardada (`address_id`, `cart_total`; staff: `channel`)           |
+| GET    | `/shipping/carriers`                   | ❌   | -            | Transportistas activos y propios (sin integraciones externas ni `config`)                       |
+| GET    | `/shipping/settings`                   | ✅   | admin, owner | Depósito y configuración de los canales web y bot                                               |
+| PUT    | `/shipping/settings/depot`             | ✅   | admin, owner | Guardar y ubicar la dirección del depósito                                                      |
+| PUT    | `/shipping/settings/channels/:channel` | ✅   | admin, owner | Configurar un canal; `pricing_mode` opcional (`per_zone` solo en bot; sin el campo se conserva) |
+| POST   | `/shipping/settings/simulate`          | ✅   | admin, owner | Simular el envío por km a una dirección de texto                                                |
+| GET    | `/shipping/settings/zones`             | ✅   | admin, owner | Zonas del bot con sus localidades                                                               |
+| POST   | `/shipping/settings/zones`             | ✅   | admin, owner | Crear zona; 409 `LOCALITY_IN_OTHER_ZONE` / `ZONE_NAME_TAKEN`                                    |
+| PUT    | `/shipping/settings/zones/:id`         | ✅   | admin, owner | Editar zona (reemplaza montos y la lista completa de localidades)                               |
+| DELETE | `/shipping/settings/zones/:id`         | ✅   | admin, owner | Borrar zona (los pedidos conservan su snapshot)                                                 |
+| POST   | `/shipping/settings/zones/match`       | ✅   | admin, owner | Probar en qué zona cae `{ city, province, subtotal }` (`LOCALITY_NOT_COVERED` si en ninguna)    |
+| GET    | `/shipping/admin/carriers`             | ✅   | admin, owner | Listar todos los transportistas                                                                 |
+| GET    | `/shipping/admin/carriers/:id`         | ✅   | admin, owner | Detalle de un transportista                                                                     |
+| POST   | `/shipping/admin/carriers`             | ✅   | admin, owner | Crear transportista                                                                             |
+| PATCH  | `/shipping/admin/carriers/:id`         | ✅   | admin, owner | Actualizar transportista                                                                        |
+| DELETE | `/shipping/admin/carriers/:id`         | ✅   | admin, owner | Eliminar transportista                                                                          |
 
 ## 📦 Shipments (transportistas integrados)
 

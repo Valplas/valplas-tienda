@@ -13,7 +13,8 @@ import type { ProductAttributeView } from '../attributes/attribute.types.js';
 import type { CategoryWithChildren } from '../categories/category.types.js';
 import type { User } from '../users/user.types.js';
 import type { UserAddressWithDelivery } from '../addresses/address.types.js';
-import type { DistanceShippingOption } from '../shipping/shipping-quote.js';
+import type { ShippingOption } from '../shipping/shipping-quote.js';
+import type { PriceZone } from '../shipping/zone-matching.js';
 
 export interface BotCategory {
   id: string;
@@ -146,7 +147,8 @@ export function toBotAddress(address: UserAddressWithDelivery) {
     is_default: address.is_default,
     geocode_status: address.geocode_status,
     is_deliverable: address.is_deliverable,
-    distance_km: address.distance_km
+    distance_km: address.distance_km,
+    zone_name: address.zone_name
   };
 }
 
@@ -180,17 +182,29 @@ function formatEstimatedDays(min: number | null, max: number | null): string | n
   return only === null ? null : String(only);
 }
 
-export function toBotShippingOption(option: DistanceShippingOption, subtotal: number) {
-  return {
+export function toBotShippingOption(option: ShippingOption, subtotal: number) {
+  const common = {
     carrier_id: option.carrier_id,
     carrier_name: option.carrier_name,
     pricing_mode: option.pricing_mode,
-    price_per_km: option.price_per_km,
-    distance_km: option.distance_km,
     free_shipping_from: option.free_shipping_from,
     price: option.price,
     estimated_days: formatEstimatedDays(option.estimated_days_min, option.estimated_days_max),
     total: Math.round((subtotal + option.price) * 100) / 100
+  };
+  if (option.pricing_mode === 'per_zone') {
+    return { ...common, zone_name: option.zone_name, locality: option.locality };
+  }
+  return { ...common, price_per_km: option.price_per_km, distance_km: option.distance_km };
+}
+
+/** Zona para /store/info: el bot contesta "¿llegan a X?" antes de tener la dirección. */
+export function toBotShippingZone(zone: PriceZone) {
+  return {
+    name: zone.name,
+    localities: zone.localities.map((locality) => locality.name),
+    free_shipping_from: zone.free_shipping_from,
+    price: zone.price
   };
 }
 
