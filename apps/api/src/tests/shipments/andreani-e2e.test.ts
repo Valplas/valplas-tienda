@@ -112,11 +112,15 @@ describe('Andreani mock-mode E2E', () => {
   it('home delivery: preview, create, label, tracking to delivered, views, history', async () => {
     const { user, orderId } = await createOrder();
 
-    const preview = await domain.previewForOrder(orderId);
+    const preview = await domain.previewForOrder(orderId, { carrier: 'andreani' });
     expect(preview.canCreate).toBe(true);
     expect(preview.packages.length).toBeGreaterThan(0);
 
-    const created = await domain.createForOrder(orderId, { serviceType: 'home_delivery' }, null);
+    const created = await domain.createForOrder(
+      orderId,
+      { carrier: 'andreani', serviceType: 'home_delivery' },
+      null
+    );
     expect(['pending', 'created']).toContain(created.status);
     expect(created.tracking_number).toBeTruthy();
     expect((await orderRow(orderId)).status).toBe('ready_to_ship');
@@ -191,7 +195,11 @@ describe('Andreani mock-mode E2E', () => {
 
   it('cancel before admission returns order to processing', async () => {
     const { orderId } = await createOrder();
-    const created = await domain.createForOrder(orderId, { serviceType: 'home_delivery' }, null);
+    const created = await domain.createForOrder(
+      orderId,
+      { carrier: 'andreani', serviceType: 'home_delivery' },
+      null
+    );
     const cancelling = await domain.cancelShipment(created.id);
     expect(cancelling.status).toBe('cancelling');
     const after = await domain.refreshShipment(created.id);
@@ -201,17 +209,21 @@ describe('Andreani mock-mode E2E', () => {
 
   it('ADM order without address: home blocked, branch pickup works', async () => {
     const { orderId } = await createOrder({ admin: true, address: false });
-    const home = await domain.previewForOrder(orderId, { serviceType: 'home_delivery' });
+    const home = await domain.previewForOrder(orderId, {
+      carrier: 'andreani',
+      serviceType: 'home_delivery'
+    });
     expect(home.canCreate).toBe(false);
 
     const branch = await domain.previewForOrder(orderId, {
+      carrier: 'andreani',
       serviceType: 'branch_pickup',
       branchId: '10015'
     });
     expect(branch.canCreate).toBe(true);
     const s = await domain.createForOrder(
       orderId,
-      { serviceType: 'branch_pickup', branchId: '10015' },
+      { carrier: 'andreani', serviceType: 'branch_pickup', branchId: '10015' },
       null
     );
     expect(['pending', 'created']).toContain(s.status);

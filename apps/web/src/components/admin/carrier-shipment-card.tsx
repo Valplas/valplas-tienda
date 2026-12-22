@@ -26,6 +26,7 @@ import {
   downloadShipmentLabel,
   getShipmentsConfig,
   refreshShipment,
+  type ActiveCarrier,
   type Shipment
 } from '@/lib/services/shipments.service';
 
@@ -34,7 +35,7 @@ const CREATABLE_ORDER_STATUSES = ['payment_confirmed', 'processing', 'ready_to_s
 const DISCARDABLE_STATUSES = ['requesting', 'cancelling'];
 const BLOB_REVOKE_DELAY_MS = 60_000;
 
-interface AndreaniShipmentCardProps {
+interface CarrierShipmentCardProps {
   order: Order;
   onChanged: () => void;
 }
@@ -43,7 +44,12 @@ function latestFirst(shipments: Shipment[]): Shipment[] {
   return [...shipments].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
 }
 
-export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardProps) {
+/**
+ * Envío tercerizado del pedido (Andreani, Correo Argentino...). Las acciones salen de las
+ * capacidades del transportista, nunca de su código. Si no hay transportistas activos y el
+ * pedido no tiene envíos, no se muestra nada.
+ */
+export function CarrierShipmentCard({ order, onChanged }: CarrierShipmentCardProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -51,17 +57,21 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
   const [cancelling, setCancelling] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  // null mientras carga o si la consulta falla: en ese caso no se oculta nada.
-  const [integrationEnabled, setIntegrationEnabled] = useState<boolean | null>(null);
+  // Transportistas activos (entorno + admin). null mientras carga o si la consulta falla.
+  const [carriers, setCarriers] = useState<ActiveCarrier[] | null>(null);
+  const [configError, setConfigError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     getShipmentsConfig()
       .then((cfg) => {
-        if (!cancelled) setIntegrationEnabled(cfg.enabled);
+        if (!cancelled) setCarriers(cfg.carriers);
       })
       .catch(() => {
-        if (!cancelled) setIntegrationEnabled(null);
+        if (!cancelled) {
+          setCarriers(null);
+          setConfigError(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -72,9 +82,11 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
   const latest = shipments[0];
   const active = shipments.find((s) => !NON_BLOCKING_STATUSES.includes(s.status));
   const errorShipment = !active && latest?.status === 'error' ? latest : undefined;
-  const integrationDisabled = integrationEnabled === false;
-  const canCreate =
-    !active && !integrationDisabled && CREATABLE_ORDER_STATUSES.includes(order.status);
+  const shown = active ?? latest;
+  const carrierName = shown?.carrierName ?? shown?.carrierCode ?? null;
+  const capabilities = active?.carrierCapabilities ?? null;
+  const hasCarriers = (carriers?.length ?? 0) > 0;
+  const canCreate = !active && hasCarriers && CREATABLE_ORDER_STATUSES.includes(order.status);
 
   const handleCopy = async (value: string) => {
     try {
@@ -122,8 +134,8 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
   const handleCancel = async (shipment: Shipment) => {
     setCancelling(true);
     try {
-      await cancelShipment(shipment.id);
-      toast.success('Cancelación solicitada');
+      const updated = await cancelShipment(shipment.id);
+      toast.success(updated.status === 'cancelled' ? 'Envío cancelado' : 'Cancelación solicitada');
       setCancelOpen(false);
       onChanged();
     } catch (err) {
@@ -149,12 +161,16 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
 
   const busy = downloading || refreshing || cancelling || discarding;
 
+  // Sin transportistas activos ni envíos (o mientras carga): no hay nada que mostrar.
+  // Si la consulta falló se muestra igual, para que el error no pase desapercibido.
+  if (shipments.length === 0 && !hasCarriers && !configError) return null;
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Truck className="h-5 w-5" />
-          Envío Andreani
+          {carrierName ? `Envío ${carrierName}` : 'Envío tercerizado'}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -198,14 +214,16 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
             )}
 
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <Button variant="outline" onClick={() => handleDownload(active)} disabled={busy}>
-                {downloading ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="mr-2 h-4 w-4" />
-                )}
-                {downloading ? 'Procesando...' : 'Descargar etiqueta'}
-              </Button>
+              {capabilities?.labels !== false && (
+                <Button variant="outline" onClick={() => handleDownload(active)} disabled={busy}>
+                  {downloading ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="mr-2 h-4 w-4" />
+                  )}
+                  {downloading ? 'Procesando...' : 'Descargar etiqueta'}
+                </Button>
+              )}
               <Button variant="outline" onClick={() => handleRefresh(active)} disabled={busy}>
                 {refreshing ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -244,7 +262,8 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
                 <AlertDialogHeader>
                   <AlertDialogTitle>Cancelar envío</AlertDialogTitle>
                   <AlertDialogDescription>
-                    ¿Estás seguro de cancelar el envío Andreani? Se anulará la etiqueta generada.
+                    ¿Estás seguro de cancelar el envío {carrierName ?? ''}? Se anulará la etiqueta
+                    generada.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -269,9 +288,10 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
                 <AlertDialogHeader>
                   <AlertDialogTitle>Descartar envío</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Esto solo descarta el envío en Valplas y libera el pedido. Andreani no es
-                    notificado: el envío puede seguir existiendo en su portal. Verificalo y, si
-                    existe, cancelalo ahí antes de generar uno nuevo.
+                    Esto solo descarta el envío en Valplas y libera el pedido.{' '}
+                    {carrierName ?? 'El transportista'} no es notificado: el envío puede seguir
+                    existiendo en su portal. Verificalo y, si existe, cancelalo ahí antes de generar
+                    uno nuevo.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -298,16 +318,16 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
                 {errorShipment.errorMessage ?? 'Error al generar el envío'}
               </p>
             ) : (
-              <p className="text-sm text-muted-foreground">Sin envío Andreani generado.</p>
+              <p className="text-sm text-muted-foreground">Sin envío tercerizado generado.</p>
             )}
-            {integrationDisabled && (
-              <p className="text-sm text-muted-foreground">
-                Integración con Andreani deshabilitada
+            {configError && (
+              <p className="text-sm text-destructive">
+                No se pudieron cargar los transportistas. Recargá la página para generar un envío.
               </p>
             )}
             {canCreate && (
               <Button onClick={() => setDialogOpen(true)} className="w-full sm:w-auto">
-                {errorShipment ? 'Reintentar' : 'Crear envío Andreani'}
+                {errorShipment ? 'Reintentar' : 'Crear envío'}
               </Button>
             )}
           </>
@@ -316,6 +336,7 @@ export function AndreaniShipmentCard({ order, onChanged }: AndreaniShipmentCardP
 
       <CreateShipmentDialog
         orderId={order.id}
+        carriers={carriers ?? []}
         postcode={order.shippingAddress?.postcode}
         open={dialogOpen}
         onOpenChange={setDialogOpen}

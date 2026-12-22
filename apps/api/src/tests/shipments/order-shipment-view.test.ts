@@ -38,9 +38,9 @@ async function insertShipment(
   ageMin = 0
 ) {
   const r = await query<{ id: string }>(
-    `INSERT INTO shipments (order_id, service_type, status, tracking_number, contract,
+    `INSERT INTO shipments (order_id, carrier_code, service_type, status, tracking_number, contract,
                             request_payload, raw_response, error_message, quoted_price, created_at)
-     VALUES ($1, 'home_delivery', $2, $3, 'CONTRACT-1', '{"secret":1}', '{"raw":1}', 'boom', 123.5,
+     VALUES ($1, 'andreani', 'home_delivery', $2, $3, 'CONTRACT-1', '{"secret":1}', '{"raw":1}', 'boom', 123.5,
              now() - make_interval(mins => $4))
      RETURNING id`,
     [orderId, status, tracking, ageMin]
@@ -82,6 +82,8 @@ describe('order shipment view', () => {
     expect(order.shipments[0]).not.toHaveProperty('raw_response');
     expect(order.shipments[0]).toHaveProperty('tracking_url', 'https://example.test/t/' + TRACKING);
     expect(order.shipments[0]).toHaveProperty('contract', 'CONTRACT-1');
+    expect(order.shipments[0]).toHaveProperty('carrier_code', 'andreani');
+    expect(order.shipments[0]).toHaveProperty('carrier_name', 'Andreani');
     expect(order).toHaveProperty('admin_notes', 'nota interna');
   });
 
@@ -102,15 +104,18 @@ describe('order shipment view', () => {
         expect(s).not.toHaveProperty(k);
       }
       expect(s.status).toBe('in_transit');
+      expect(s).toMatchObject({ carrier_code: 'andreani', carrier_name: 'Andreani' });
     }
   });
 
-  it('tracking_url uses template', () => {
+  it("tracking_url uses the carrier's template", () => {
     tpl.value = 'https://example.test/t/{tracking}';
-    expect(trackingUrlFor(TRACKING)).toBe('https://example.test/t/360000000000001');
-    expect(trackingUrlFor(null)).toBeNull();
+    expect(trackingUrlFor('andreani', TRACKING)).toBe('https://example.test/t/360000000000001');
+    expect(trackingUrlFor('andreani', null)).toBeNull();
+    // Transportista sin adapter (ej. flete propio): sin link público
+    expect(trackingUrlFor('flete_valplas', TRACKING)).toBeNull();
     tpl.value = '';
-    expect(trackingUrlFor(TRACKING)).toBeNull();
+    expect(trackingUrlFor('andreani', TRACKING)).toBeNull();
     tpl.value = 'https://example.test/t/{tracking}';
   });
 

@@ -10,6 +10,9 @@ vi.mock('../../modules/shipments/shipment.repository.js', () => ({
 vi.mock('../../infrastructure/external/andreani/config.js', () => ({
   getAndreaniConfig: vi.fn()
 }));
+vi.mock('../../modules/shipments/carriers/availability.js', () => ({
+  resolveCarrierAvailability: vi.fn()
+}));
 vi.mock('../../infrastructure/logger/index.js', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
 }));
@@ -19,6 +22,7 @@ import { findOrderById } from '../../modules/orders/order.repository.js';
 import { createForOrder } from '../../modules/shipments/shipment.domain.js';
 import * as repo from '../../modules/shipments/shipment.repository.js';
 import { getAndreaniConfig } from '../../infrastructure/external/andreani/config.js';
+import { resolveCarrierAvailability } from '../../modules/shipments/carriers/availability.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
 
 const order = (over: Record<string, unknown> = {}) =>
@@ -33,7 +37,8 @@ const order = (over: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: true } as never);
+  vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: true, mode: 'mock' } as never);
+  vi.mocked(resolveCarrierAvailability).mockResolvedValue({ active: true } as never);
   vi.mocked(findOrderById).mockResolvedValue(order());
   vi.mocked(repo.findCarrierCode).mockResolvedValue('andreani');
   vi.mocked(repo.countByOrderId).mockResolvedValue(0);
@@ -41,13 +46,28 @@ beforeEach(() => {
 
 describe('tryAutoCreateForOrder', () => {
   it('skips when flag off', async () => {
-    vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: false } as never);
+    vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: false, mode: 'mock' } as never);
     expect(await tryAutoCreateForOrder('o1')).toBe('skipped');
     expect(createForOrder).not.toHaveBeenCalled();
   });
 
-  it('skips non-Andreani carrier', async () => {
-    vi.mocked(repo.findCarrierCode).mockResolvedValue('other');
+  it('skips a carrier without adapter (ej. flete propio)', async () => {
+    vi.mocked(repo.findCarrierCode).mockResolvedValue('flete_valplas');
+    expect(await tryAutoCreateForOrder('o1')).toBe('skipped');
+    expect(createForOrder).not.toHaveBeenCalled();
+  });
+
+  it('skips when the env turns the carrier off', async () => {
+    vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: true, mode: 'disabled' } as never);
+    expect(await tryAutoCreateForOrder('o1')).toBe('skipped');
+    expect(createForOrder).not.toHaveBeenCalled();
+  });
+
+  it('skips when the admin switch is off', async () => {
+    vi.mocked(resolveCarrierAvailability).mockResolvedValue({
+      active: false,
+      reason: 'admin_disabled'
+    } as never);
     expect(await tryAutoCreateForOrder('o1')).toBe('skipped');
     expect(createForOrder).not.toHaveBeenCalled();
   });
@@ -69,7 +89,7 @@ describe('tryAutoCreateForOrder', () => {
     expect(await tryAutoCreateForOrder('o1')).toBe('created');
     expect(createForOrder).toHaveBeenCalledWith(
       'o1',
-      { serviceType: 'branch_pickup', branchId: 'BR-1' },
+      { carrier: 'andreani', serviceType: 'branch_pickup', branchId: 'BR-1' },
       null
     );
   });
@@ -80,6 +100,7 @@ describe('tryAutoCreateForOrder', () => {
     expect(repo.insertError).toHaveBeenCalledTimes(1);
     expect(repo.insertError).toHaveBeenCalledWith({
       orderId: 'o1',
+      carrierCode: 'andreani',
       serviceType: 'branch_pickup',
       message: 'sin localidad',
       createdBy: null

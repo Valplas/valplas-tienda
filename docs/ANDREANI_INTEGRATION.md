@@ -2,13 +2,15 @@
 
 Permite generar el envío de un pedido en Andreani (pre-envío + etiqueta), seguirlo por polling y reflejar
 las novedades en el pedido, el backoffice y la cuenta del cliente. Código: `apps/api/src/infrastructure/external/andreani/`
-(cliente) y `apps/api/src/modules/shipments/` (dominio). Diseño completo: `docs/superpowers/specs/2026-11-21-andreani-integration-design.md`.
+(cliente), `apps/api/src/modules/shipments/carriers/andreani/` (adapter) y `apps/api/src/modules/shipments/` (dominio
+genérico). Andreani es un transportista más detrás de `CarrierAdapter`: ver [SHIPPING_CARRIERS.md](./SHIPPING_CARRIERS.md).
+Diseño original: `docs/superpowers/specs/2026-11-21-andreani-integration-design.md`.
 
 ## 1. Modos
 
 | `ANDREANI_MODE` | Qué hace                                                                                                                   |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `disabled`      | Default. Integración apagada (rutas de envío responden 503, jobs no-op).                                                   |
+| `disabled`      | Default. Integración apagada: no se crean envíos (409 `CARRIER_DISABLED`), el job no la consulta, el admin no la enciende. |
 | `mock`          | Cliente falso determinístico (precios, números, PDF mínimo, trazas guionadas). Solo dev/test. **Rechazado en producción.** |
 | `qa`            | API real `https://apisqa.andreani.com`. Requiere credenciales.                                                             |
 | `prod`          | API real `https://apis.andreani.com`. Requiere credenciales.                                                               |
@@ -18,24 +20,24 @@ contrato domicilio, sucursal de origen y datos del remitente.
 
 ## 2. Variables de entorno (`apps/api/.env`)
 
-| Variable                                               | Default        | Descripción                                                                                |
-| ------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------ |
-| `ANDREANI_MODE`                                        | `disabled`     | `disabled` / `mock` / `qa` / `prod`                                                        |
-| `ANDREANI_BASE_URL`                                    | (según modo)   | Override opcional de la URL base                                                           |
-| `ANDREANI_USERNAME` / `ANDREANI_PASSWORD`              | -              | Credenciales API (Basic en `/login`)                                                       |
-| `ANDREANI_CLIENT_CODE`                                 | -              | Código de cliente (cotizador)                                                              |
-| `ANDREANI_CONTRACT_HOME`                               | -              | Contrato B2C a domicilio (obligatorio)                                                     |
-| `ANDREANI_CONTRACT_BRANCH`                             | -              | Contrato B2C a sucursal                                                                    |
-| `ANDREANI_CONTRACT_B2B`                                | -              | Contrato B2B (multi-bulto o > 50 kg). Si falta y hace falta: `ANDREANI_B2B_NOT_CONFIGURED` |
-| `ANDREANI_ORIGIN_BRANCH_ID`                            | -              | Sucursal donde Valplas deja los paquetes (`origen.sucursal.id`)                            |
-| `ANDREANI_SENDER_NAME/EMAIL/PHONE/DOC_TYPE/DOC_NUMBER` | -              | Remitente                                                                                  |
-| `ANDREANI_DEFAULT_ITEM_WEIGHT_KG`                      | `0.5`          | Peso por unidad si el producto no tiene peso cargado                                       |
-| `ANDREANI_DEFAULT_ITEM_VOLUME_CM3`                     | `1000`         | Volumen por unidad si el producto no tiene medidas                                         |
-| `ANDREANI_AUTO_CREATE_SHIPMENT`                        | `false`        | `true`: crea el envío solo al confirmarse el pago (más backstop del job)                   |
-| `ANDREANI_POLL_CRON`                                   | `*/15 * * * *` | Frecuencia del job; el intervalo real por envío lo da `next_poll_at`                       |
-| `ANDREANI_TRACKING_URL_TEMPLATE`                       | -              | Link público de seguimiento                                                                |
-| `ANDREANI_PUSH_USERNAME` / `ANDREANI_PUSH_PASSWORD`    | vacío          | Vacío = webhook PUSH apagado (404)                                                         |
-| `ANDREANI_MOCK_STEP_SECONDS`                           | `60`           | Velocidad de las trazas del modo mock                                                      |
+| Variable                                               | Default        | Descripción                                                                                  |
+| ------------------------------------------------------ | -------------- | -------------------------------------------------------------------------------------------- |
+| `ANDREANI_MODE`                                        | `disabled`     | `disabled` / `mock` / `qa` / `prod`                                                          |
+| `ANDREANI_BASE_URL`                                    | (según modo)   | Override opcional de la URL base                                                             |
+| `ANDREANI_USERNAME` / `ANDREANI_PASSWORD`              | -              | Credenciales API (Basic en `/login`)                                                         |
+| `ANDREANI_CLIENT_CODE`                                 | -              | Código de cliente (cotizador)                                                                |
+| `ANDREANI_CONTRACT_HOME`                               | -              | Contrato B2C a domicilio (obligatorio)                                                       |
+| `ANDREANI_CONTRACT_BRANCH`                             | -              | Contrato B2C a sucursal                                                                      |
+| `ANDREANI_CONTRACT_B2B`                                | -              | Contrato B2B (multi-bulto o > 50 kg). Si falta y hace falta: `ANDREANI_B2B_NOT_CONFIGURED`   |
+| `ANDREANI_ORIGIN_BRANCH_ID`                            | -              | Sucursal donde Valplas deja los paquetes (`origen.sucursal.id`)                              |
+| `ANDREANI_SENDER_NAME/EMAIL/PHONE/DOC_TYPE/DOC_NUMBER` | -              | Remitente                                                                                    |
+| `ANDREANI_DEFAULT_ITEM_WEIGHT_KG`                      | `0.5`          | Peso por unidad si el producto no tiene peso cargado                                         |
+| `ANDREANI_DEFAULT_ITEM_VOLUME_CM3`                     | `1000`         | Volumen por unidad si el producto no tiene medidas                                           |
+| `ANDREANI_AUTO_CREATE_SHIPMENT`                        | `false`        | `true`: crea el envío solo al confirmarse el pago (más backstop del job)                     |
+| `ANDREANI_POLL_CRON`                                   | `*/15 * * * *` | Legacy: se usa si falta `SHIPMENTS_POLL_CRON` (cron compartido por todos los transportistas) |
+| `ANDREANI_TRACKING_URL_TEMPLATE`                       | -              | Link público de seguimiento                                                                  |
+| `ANDREANI_PUSH_USERNAME` / `ANDREANI_PUSH_PASSWORD`    | vacío          | Vacío = webhook PUSH apagado (404)                                                           |
+| `ANDREANI_MOCK_STEP_SECONDS`                           | `60`           | Velocidad de las trazas del modo mock                                                        |
 
 `.env.example` solo lleva placeholders. Nunca commitear credenciales.
 
@@ -46,9 +48,11 @@ producción, o credenciales faltantes en `qa`/`prod`. `qa` en producción solo g
 ## 3. Flujo admin
 
 1. Pedido en `payment_confirmed`, `processing` o `ready_to_ship` (web, `ADM-`, `WSP-` o "a mano").
-2. En el detalle del pedido: **Crear envío** → diálogo con tipo de servicio (domicilio / sucursal), bultos precargados
-   (con warnings por productos sin peso/medidas), contrato y localidad normalizada (`GET /api/shipments/orders/:orderId/preview`).
-3. `POST /api/shipments/orders/:orderId` registra el envío (`requesting`), llama a Andreani **fuera de transacción** y,
+2. En el detalle del pedido: **Crear envío** → diálogo con transportista (si hay más de uno activo), tipo de servicio
+   (domicilio / sucursal), bultos precargados (con warnings por productos sin peso/medidas) y los campos de Andreani:
+   contrato y localidad normalizada (`GET /api/shipments/orders/:orderId/preview?carrier=andreani`).
+3. `POST /api/shipments/orders/:orderId` (body con `carrier: "andreani"`; la localidad elegida va en
+   `carrier_fields.localidad`) registra el envío (`requesting`), llama a Andreani **fuera de transacción** y,
    si sale bien, deja el envío `pending`/`created` y el pedido en `ready_to_ship`.
    - Timeout o 5xx: queda `requesting`; el job re-POSTea el mismo payload (misma `idPedido`, Andreani responde 208).
      Si tras 24 h o 12 reintentos Andreani sigue sin confirmar, el envío pasa a `error` ("Andreani no confirmó el alta
@@ -65,8 +69,11 @@ o `cancelling` (pasa a `cancelled`). Es solo local, **no llama a Andreani**, y d
 (y limpia su `tracking_number` si era el del envío). El envío puede seguir existiendo en el portal de Andreani:
 verificarlo y cancelarlo ahí antes de generar uno nuevo. El botón del backoffice lo advierte en un diálogo.
 
-`GET /api/shipments/config` (solo admin/owner) devuelve `{ enabled, mode, autoCreate }` sin secretos; el backoffice lo usa
-para ocultar "Crear envío Andreani" con la integración deshabilitada.
+`GET /api/shipments/config` (solo admin/owner) devuelve `{ carriers: [{ code, name, envMode, capabilities }] }` con los
+transportistas **activos** (entorno + switch del admin), sin secretos. Sin ninguno activo, el detalle del pedido no muestra la
+card de envío (salvo que el pedido ya tenga envíos). El switch se maneja en `/admin/envios` → "Integraciones de envío"
+(`PATCH /api/shipments/integrations/andreani`); con `ANDREANI_MODE=disabled` queda bloqueado. Apagarlo desde el admin no
+corta el seguimiento de los envíos ya creados.
 
 `quoted_price` queda en `NULL` hasta el PR-B (cotización de Andreani en el checkout); hoy no se guarda ninguna cotización.
 
@@ -99,10 +106,11 @@ Solo algunos eventos cambian estado; todos se guardan en `shipment_events` (time
 
 Terminales (no se vuelven a consultar): `delivered`, `returned`, `cancelled`, `rejected`, `error`, `expired`.
 
-## 5. Polling (`andreani-tracking.job.ts`)
+## 5. Polling (`shipment-tracking.job.ts`, compartido por todos los transportistas)
 
-Corre según `ANDREANI_POLL_CRON`, reclama hasta 50 envíos vencidos con lease (`FOR UPDATE SKIP LOCKED`) y consulta en secuencia.
-No hace nada si Andreani está deshabilitado.
+Corre según `SHIPMENTS_POLL_CRON` (o `ANDREANI_POLL_CRON`, o `*/15 * * * *`), reclama hasta 50 envíos vencidos de los
+transportistas con el entorno encendido, con lease (`FOR UPDATE SKIP LOCKED`), y consulta en secuencia. No reclama envíos de
+Andreani si `ANDREANI_MODE=disabled`.
 
 | Estado                                                                       | Próximo poll | Qué consulta                            |
 | ---------------------------------------------------------------------------- | ------------ | --------------------------------------- |

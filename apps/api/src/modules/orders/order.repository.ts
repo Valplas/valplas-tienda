@@ -395,8 +395,9 @@ export async function findOrderWithDetails(id: string): Promise<OrderWithDetails
         : null,
       // Envíos con sus eventos (más nuevo primero): una sola query, sin consultas por envío
       query<ShipmentWithEvents>(
-        `SELECT s.*, COALESCE(ev.events, '[]'::json) AS events
+        `SELECT s.*, c.name AS carrier_name, COALESCE(ev.events, '[]'::json) AS events
        FROM shipments s
+       LEFT JOIN shipping_carriers c ON c.code = s.carrier_code
        LEFT JOIN LATERAL (
          SELECT json_agg(e ORDER BY e.occurred_at DESC, e.id DESC) AS events
          FROM shipment_events e

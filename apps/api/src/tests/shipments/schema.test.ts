@@ -4,7 +4,7 @@ import { createTestUser, createRawOrder } from '../helpers.js';
 
 async function insertShipment(orderId: string, status: string): Promise<string> {
   const r = await query<{ id: string }>(
-    "INSERT INTO shipments (order_id, service_type, status) VALUES ($1, 'home_delivery', $2) RETURNING id",
+    "INSERT INTO shipments (order_id, carrier_code, service_type, status) VALUES ($1, 'andreani', 'home_delivery', $2) RETURNING id",
     [orderId, status]
   );
   return r.rows[0].id;
@@ -84,5 +84,49 @@ describe('shipments schema (053)', () => {
     const e = await query('SELECT 1 FROM shipment_events WHERE shipment_id = $1', [shipmentId]);
     expect(s.rows).toHaveLength(0);
     expect(e.rows).toHaveLength(0);
+  });
+});
+
+describe('shipments carriers (065)', () => {
+  const insertWith = (orderId: string, carrier: string | null) =>
+    query(
+      carrier === null
+        ? "INSERT INTO shipments (order_id, service_type, status) VALUES ($1, 'home_delivery', 'error')"
+        : "INSERT INTO shipments (order_id, carrier_code, service_type, status) VALUES ($1, $2, 'home_delivery', 'error')",
+      carrier === null ? [orderId] : [orderId, carrier]
+    );
+
+  it('carrier_code has no default: omitting it fails NOT NULL', async () => {
+    const user = await createTestUser();
+    const orderId = await createRawOrder(user.id);
+    expect(await pgCode(insertWith(orderId, null))).toBe('23502');
+  });
+
+  it('carrier_code must exist in shipping_carriers (FK)', async () => {
+    const user = await createTestUser();
+    const orderId = await createRawOrder(user.id);
+    expect(await pgCode(insertWith(orderId, 'no-existe'))).toBe('23503');
+  });
+
+  it('accepts any registered carrier, including the own fleet (flete_valplas)', async () => {
+    const user = await createTestUser();
+    const orderId = await createRawOrder(user.id);
+    await expect(insertWith(orderId, 'flete_valplas')).resolves.toBeTruthy();
+    await expect(insertWith(orderId, 'andreani')).resolves.toBeTruthy();
+  });
+
+  it('andreani_state was renamed to carrier_state', async () => {
+    const r = await query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_name = 'shipments' AND column_name IN ('andreani_state', 'carrier_state')`
+    );
+    expect(r.rows.map((x) => x.column_name)).toEqual(['carrier_state']);
+  });
+
+  it('correo_argentino is seeded as an external carrier', async () => {
+    const r = await query<{ is_external: boolean; name: string }>(
+      "SELECT is_external, name FROM shipping_carriers WHERE code = 'correo_argentino'"
+    );
+    expect(r.rows[0]).toEqual({ is_external: true, name: 'Correo Argentino' });
   });
 });

@@ -22,8 +22,8 @@ async function createOrder(userId: string, status: string): Promise<string> {
 
 async function insertShipment(orderId: string, status = 'created'): Promise<string> {
   const r = await query<{ id: string }>(
-    `INSERT INTO shipments (order_id, service_type, status, tracking_number)
-     VALUES ($1, 'home_delivery', $2, $3) RETURNING id`,
+    `INSERT INTO shipments (order_id, carrier_code, service_type, status, tracking_number)
+     VALUES ($1, 'andreani', 'home_delivery', $2, $3) RETURNING id`,
     [orderId, status, TRACKING]
   );
   return r.rows[0].id;
@@ -72,9 +72,9 @@ async function getShipment(id: string) {
     delivered_at: Date | null;
     next_poll_at: Date | null;
     last_event: string | null;
-    andreani_state: string | null;
+    carrier_state: string | null;
   }>(
-    'SELECT status, delivered_at, next_poll_at, last_event, andreani_state FROM shipments WHERE id = $1',
+    'SELECT status, delivered_at, next_poll_at, last_event, carrier_state FROM shipments WHERE id = $1',
     [id]
   );
   return r.rows[0];
@@ -113,7 +113,7 @@ describe('shipment ingestion', () => {
     expect(hist).toEqual(expect.arrayContaining(['processing', 'ready_to_ship', 'shipped']));
     const s = await getShipment(shipmentId);
     expect(s.last_event).toBe('Admision');
-    expect(s.andreani_state).toBe('Admision');
+    expect(s.carrier_state).toBe('Admision');
   });
 
   it('dedupes re-ingestion', async () => {

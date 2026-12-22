@@ -1,6 +1,6 @@
 // apps/web/src/lib/services/shipments.service.ts
 
-import { get, post, getBlob } from '../api';
+import { get, post, patch, getBlob } from '../api';
 
 export type ShipmentStatus =
   | 'requesting'
@@ -21,6 +21,33 @@ export type ShipmentStatus =
   | 'expired';
 
 export type ServiceType = 'home_delivery' | 'branch_pickup';
+
+/** Código del transportista (shipping_carriers.code), ej. 'andreani'. */
+export type CarrierCode = string;
+
+/** Qué sabe hacer el transportista: la UI se arma con esto, nunca preguntando por el código. */
+export interface CarrierCapabilities {
+  serviceTypes: ServiceType[];
+  maxPackages: number | null;
+  idempotentCreate: boolean;
+  asyncCancel: boolean;
+  labels: boolean;
+  tracking: boolean;
+  pickupBranches: boolean;
+  autoCreate: boolean;
+  quote: boolean;
+}
+
+/** Campo propio del transportista (contrato, localidad, provincia...). */
+export interface CarrierField {
+  key: string;
+  label: string;
+  type: 'info' | 'text' | 'select';
+  value: string | null;
+  options?: { value: string; label: string }[];
+  required?: boolean;
+  error?: string | null;
+}
 
 export interface BranchSnapshot {
   id: string;
@@ -55,7 +82,10 @@ export interface ShipmentEvent {
 export interface Shipment {
   id: string;
   orderId?: string;
-  carrierCode?: string;
+  carrierCode: CarrierCode;
+  carrierName: string | null;
+  /** Solo en la vista admin: acciones que ofrece el transportista. */
+  carrierCapabilities?: CarrierCapabilities | null;
   serviceType: ServiceType;
   contract?: string | null;
   channel?: 'B2C' | 'B2B' | null;
@@ -63,7 +93,7 @@ export interface Shipment {
   trackingNumber: string | null;
   trackingUrl: string | null;
   groupNumber?: string | null;
-  andreaniState?: string | null;
+  carrierState?: string | null;
   destinationBranch: BranchSnapshot | null;
   localidad?: string | null;
   packages?: ShipmentPackage[];
@@ -81,15 +111,13 @@ export interface Shipment {
 }
 
 export interface ShipmentPreview {
+  carrier: { code: CarrierCode; name: string; capabilities: CarrierCapabilities };
   serviceType: ServiceType;
   destinationBranch: BranchSnapshot | null;
   packages: ShipmentPackage[];
   totalKg: number;
   totalVolumeCm3: number;
-  channel: 'B2C' | 'B2B';
-  contract: string | null;
-  contractError: string | null;
-  localidad: { resolved: string | null; candidates: string[] };
+  fields: CarrierField[];
   recipient: {
     fullName: string;
     email: string | null;
@@ -102,9 +130,10 @@ export interface ShipmentPreview {
 }
 
 export interface CreateShipmentBody {
+  carrier: CarrierCode;
   service_type: ServiceType;
   branch_id?: string;
-  localidad?: string;
+  carrier_fields?: Record<string, string>;
   packages?: {
     kilos: number;
     volume_cm3: number;
@@ -116,15 +145,20 @@ export interface CreateShipmentBody {
 
 export async function getShipmentPreview(
   orderId: string,
-  opts?: { serviceType?: ServiceType; branchId?: string }
+  opts: {
+    carrier: CarrierCode;
+    serviceType?: ServiceType;
+    branchId?: string;
+    fields?: Record<string, string>;
+  }
 ): Promise<ShipmentPreview> {
-  const query = new URLSearchParams();
-  if (opts?.serviceType) query.set('service_type', opts.serviceType);
-  if (opts?.branchId) query.set('branch_id', opts.branchId);
-  const qs = query.toString();
-  const res = await get<ShipmentPreview>(
-    `/shipments/orders/${orderId}/preview${qs ? `?${qs}` : ''}`
-  );
+  const query = new URLSearchParams({ carrier: opts.carrier });
+  if (opts.serviceType) query.set('service_type', opts.serviceType);
+  if (opts.branchId) query.set('branch_id', opts.branchId);
+  if (opts.fields && Object.keys(opts.fields).length > 0) {
+    query.set('carrier_fields', JSON.stringify(opts.fields));
+  }
+  const res = await get<ShipmentPreview>(`/shipments/orders/${orderId}/preview?${query}`);
   if (!res.success || !res.data) {
     throw new Error(res.error?.message ?? 'Error al obtener la vista previa del envío');
   }
@@ -145,7 +179,7 @@ export async function cancelShipment(id: string): Promise<Shipment> {
   return res.data;
 }
 
-/** Descarta un envío trabado en requesting/cancelling (solo local; no llama a Andreani). */
+/** Descarta un envío trabado en requesting/cancelling (solo local; no llama al transportista). */
 export async function discardShipment(id: string): Promise<Shipment> {
   const res = await post<Shipment>(`/shipments/${id}/discard`);
   if (!res.success || !res.data) {
@@ -154,10 +188,55 @@ export async function discardShipment(id: string): Promise<Shipment> {
   return res.data;
 }
 
+/** Transportista activo (entorno y admin encendidos) para crear envíos. */
+export interface ActiveCarrier {
+  code: CarrierCode;
+  name: string;
+  envMode: string | null;
+  capabilities: CarrierCapabilities;
+}
+
 export interface ShipmentsConfig {
-  enabled: boolean;
-  mode: string;
-  autoCreate: boolean;
+  carriers: ActiveCarrier[];
+}
+
+export type CarrierInactiveReason = 'not_integrated' | 'env_disabled' | 'admin_disabled';
+
+/** Integración de envío para el admin. Jerarquía: entorno > switch del admin. */
+export interface ShipmentIntegration {
+  code: CarrierCode;
+  name: string;
+  integrated: boolean;
+  envKey: string | null;
+  envMode: string | null;
+  envEnabled: boolean;
+  adminEnabled: boolean;
+  active: boolean;
+  reason: CarrierInactiveReason | null;
+  capabilities: CarrierCapabilities | null;
+  activeShipments: number;
+}
+
+export async function getShipmentIntegrations(): Promise<ShipmentIntegration[]> {
+  const res = await get<ShipmentIntegration[]>('/shipments/integrations');
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al obtener las integraciones de envío');
+  }
+  return res.data;
+}
+
+export async function setShipmentIntegrationEnabled(
+  code: CarrierCode,
+  enabled: boolean
+): Promise<ShipmentIntegration> {
+  const res = await patch<ShipmentIntegration>(
+    `/shipments/integrations/${encodeURIComponent(code)}`,
+    { enabled }
+  );
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al cambiar la integración');
+  }
+  return res.data;
 }
 
 export async function getShipmentsConfig(): Promise<ShipmentsConfig> {
@@ -181,11 +260,13 @@ export function downloadShipmentLabel(id: string): Promise<Blob> {
 }
 
 export async function getAdminPickupBranches(
+  carrier: CarrierCode,
   postcode: string,
   limit?: number
 ): Promise<BranchSnapshot[]> {
   // POST: el código postal no viaja en la URL
   const res = await post<BranchSnapshot[]>('/shipments/branches/search', {
+    carrier,
     postcode,
     ...(limit ? { limit } : {})
   });

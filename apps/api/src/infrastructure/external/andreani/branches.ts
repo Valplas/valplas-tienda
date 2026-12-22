@@ -5,17 +5,9 @@
 import { getAndreaniClient } from './index.js';
 import type { AndreaniBranch } from './types.js';
 
-export interface BranchSnapshot {
-  id: string;
-  number: string;
-  code: string;
-  name: string;
-  address: string;
-  postcode: string;
-  city: string;
-  province: string;
-  hours: string | null;
-}
+import type { BranchSnapshot } from '../../../modules/shipments/shipment.types.js';
+
+export type { BranchSnapshot };
 
 const TTL_MS = 12 * 60 * 60 * 1000;
 let cache: { at: number; list: AndreaniBranch[] } | null = null;

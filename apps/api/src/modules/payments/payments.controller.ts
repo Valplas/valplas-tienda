@@ -5,8 +5,7 @@ import * as orderRepository from '../orders/order.repository.js';
 import { VALID_STATUS_TRANSITIONS } from '../orders/order.types.js';
 import type { OrderStatus } from '../orders/order.types.js';
 import { env } from '../../env.js';
-import { getAndreaniConfig } from '../../infrastructure/external/andreani/config.js';
-import { tryAutoCreateForOrder } from '../shipments/shipment-auto.js';
+import { autoCreateCarrierCodes, tryAutoCreateForOrder } from '../shipments/shipment-auto.js';
 import { logger } from '../../infrastructure/logger/index.js';
 
 interface MPOAuthTokenResponse {
@@ -262,9 +261,10 @@ export async function handleWebhook(req: Request, res: Response, next: NextFunct
         );
         logger.info(`MP webhook: order ${order.order_number} → processing (auto)`);
 
-        // Envío Andreani automático (flag off por defecto): fuera del ciclo del webhook, que
-        // responde 200 pase lo que pase. El respaldo del job de tracking cubre un disparo perdido.
-        if (getAndreaniConfig().autoCreate) {
+        // Envío automático si algún transportista lo tiene encendido (flag off por defecto):
+        // fuera del ciclo del webhook, que responde 200 pase lo que pase. El respaldo del job de
+        // tracking cubre un disparo perdido.
+        if (autoCreateCarrierCodes().length > 0) {
           setImmediate(() => {
             void tryAutoCreateForOrder(order.id).catch((err) => {
               logger.error(

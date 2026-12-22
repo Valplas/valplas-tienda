@@ -1,26 +1,19 @@
 // Ciclo de vida de un envío ya creado: resultado del alta, polling por estado, cancelación en
-// curso y refresh manual. Ninguna transacción se mantiene abierta durante una llamada HTTP.
+// curso y refresh manual, para cualquier transportista (vía su adapter). Ninguna transacción se
+// mantiene abierta durante una llamada HTTP.
 
 import type { PoolClient } from 'pg';
 import { transaction } from '../../infrastructure/database/client.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
 import {
-  getAndreaniClient,
-  isAndreaniEnabled
-} from '../../infrastructure/external/andreani/index.js';
-import { AndreaniError, isRetryable } from '../../infrastructure/external/andreani/errors.js';
-import type {
-  AndreaniCreateOrderRequest,
-  AndreaniCreateOrderResult,
-  AndreaniOrderResponse,
-  AndreaniTraceEvent
-} from '../../infrastructure/external/andreani/types.js';
-import {
   advanceOrderTo,
   findOrderById,
   revertOrderToProcessing
 } from '../orders/order.repository.js';
-import { deriveShipmentStatus, parseAndreaniDate, traceToEventInput } from './event-mapping.js';
+import { assertCarrierOperable, getCarrierName } from './carriers/availability.js';
+import { getCarrierAdapter } from './carriers/registry.js';
+import type { CarrierAdapter, CreateOutcome } from './carriers/types.js';
+import { deriveShipmentStatus } from './event-mapping.js';
 import * as shipmentRepository from './shipment.repository.js';
 import { ingestEvents, nextPollDelayMinutes } from './shipment-ingest.js';
 import type { Shipment, ShipmentStatus } from './shipment.types.js';
@@ -28,80 +21,79 @@ import type { Shipment, ShipmentStatus } from './shipment.types.js';
 /** Un alta que sigue sin confirmarse tras este tiempo o estas fallas se da por perdida. */
 const REQUESTING_GIVE_UP_MS = 24 * 60 * 60 * 1000;
 const REQUESTING_GIVE_UP_FAILURES = 12;
-export const REQUESTING_GIVE_UP_MESSAGE =
-  'Andreani no confirmó el alta tras varios intentos; verificá en el portal de Andreani antes de reintentar';
 const CREATABLE_ORDER_STATUSES = ['payment_confirmed', 'processing', 'ready_to_ship'];
+
+export function requestingGiveUpMessage(carrierName: string): string {
+  return `${carrierName} no confirmó el alta tras varios intentos; verificá en el portal de ${carrierName} antes de reintentar`;
+}
+
+/** Alta no idempotente sin respuesta: reintentar podría duplicar el envío en el correo. */
+export function unconfirmedCreateMessage(carrierName: string): string {
+  return `${carrierName} no confirmó el alta; verificá en el portal de ${carrierName} si el envío se generó antes de reintentar`;
+}
 
 const minutesFromNow = (m: number): Date => new Date(Date.now() + m * 60_000);
 
-export function andreaniDisabledError(): AppError {
-  return new AppError('ANDREANI_DISABLED', 'La integración con Andreani está deshabilitada', 503);
-}
-
-export function andreaniUnavailableError(e: AndreaniError): AppError {
+/** Error del cliente del transportista al consultar: AppError 502 para el admin. */
+export function carrierUnavailableError(carrierName: string, code: string, e: unknown): AppError {
   return new AppError(
-    'ANDREANI_UNAVAILABLE',
-    'No se pudo comunicar con Andreani, probá de nuevo en unos minutos',
+    'CARRIER_UNAVAILABLE',
+    `No se pudo comunicar con ${carrierName}, probá de nuevo en unos minutos`,
     502,
-    { code: e.code }
+    { carrier: code, message: e instanceof Error ? e.message : String(e) }
   );
 }
 
-/** Estado que empieza con "Cread" -> created, "Rechaz" -> rejected, cualquier otro -> pending. */
-export function classifyEstado(
-  estado: string | null | undefined
-): 'created' | 'rejected' | 'pending' {
-  const s = (estado ?? '').trim().toLowerCase();
-  if (s.startsWith('cread')) return 'created';
-  if (s.startsWith('rechaz')) return 'rejected';
-  return 'pending';
-}
-
-function parseEstimated(s: string | undefined): Date | undefined {
-  if (!s) return undefined;
+/** Ejecuta una llamada al transportista traduciendo sus errores (los demás se relanzan). */
+export async function guardedCarrierCall<T>(
+  adapter: CarrierAdapter,
+  carrierName: string,
+  fn: () => Promise<T>
+): Promise<T> {
   try {
-    return parseAndreaniDate(s.includes('T') ? s : `${s}T00:00:00`);
-  } catch {
-    return undefined;
+    return await fn();
+  } catch (e) {
+    if (e instanceof AppError || !adapter.isCarrierError(e)) throw e;
+    throw carrierUnavailableError(carrierName, adapter.code, e);
   }
 }
 
-/** Aplica la respuesta de Andreani al envío (requesting|pending) y mueve el pedido. */
-async function applyOrderResponse(
+/** Aplica el resultado del alta (o de consultarla) al envío (requesting|pending) y mueve el pedido. */
+async function applyOutcome(
   client: PoolClient,
   s: Shipment,
-  body: AndreaniOrderResponse
+  outcome: CreateOutcome
 ): Promise<Shipment> {
-  const kind = classifyEstado(body.estado);
-  const tracking = body.bultos?.[0]?.numeroDeEnvio ?? s.tracking_number;
+  const name = await getCarrierName(s.carrier_code, client);
+  const tracking = outcome.trackingNumber ?? s.tracking_number;
   const patch: Partial<Shipment> = {
-    status: kind,
+    status: outcome.status,
     tracking_number: tracking,
-    group_number: body.agrupadorDeBultos ?? s.group_number,
-    label_url: body.etiquetasPorAgrupador ?? s.label_url,
-    andreani_state: body.estado,
-    raw_response: body,
-    estimated_delivery_at: parseEstimated(body.fechaEstimadaDeEntrega),
+    group_number: outcome.groupNumber ?? s.group_number,
+    label_url: outcome.labelUrl ?? s.label_url,
+    carrier_state: outcome.carrierState ?? null,
+    raw_response: outcome.raw,
+    estimated_delivery_at: outcome.estimatedDeliveryAt,
     error_message: null,
     poll_failures: 0
   };
 
-  if (kind === 'rejected') {
+  if (outcome.status === 'rejected') {
     patch.next_poll_at = null;
-    patch.error_message = `Andreani rechazó el pre-envío (estado: ${body.estado})`;
+    patch.error_message = `${name} rechazó el pre-envío (estado: ${outcome.carrierState ?? 's/d'})`;
     const updated = await shipmentRepository.updateShipment(s.id, patch, client);
-    await revertOrderToProcessing(client, s.order_id, 'Pre-envío Andreani rechazado', tracking);
+    await revertOrderToProcessing(client, s.order_id, `Pre-envío ${name} rechazado`, tracking);
     return updated;
   }
 
-  const delay = nextPollDelayMinutes(kind);
+  const delay = nextPollDelayMinutes(outcome.status);
   patch.next_poll_at = delay === null ? null : minutesFromNow(delay);
   const updated = await shipmentRepository.updateShipment(s.id, patch, client);
   await advanceOrderTo(
     client,
     s.order_id,
     'ready_to_ship',
-    `Envío Andreani generado (${tracking ?? 's/n'})`,
+    `Envío ${name} generado (${tracking ?? 's/n'})`,
     { trackingNumber: tracking ?? undefined }
   );
   return updated;
@@ -110,13 +102,13 @@ async function applyOrderResponse(
 /** tx2 del alta (también la usa el job al reenviar un 'requesting'). Idempotente. */
 export async function applyCreateResult(
   shipmentId: string,
-  result: AndreaniCreateOrderResult
+  outcome: CreateOutcome
 ): Promise<Shipment> {
   return transaction(async (client) => {
     const s = await shipmentRepository.findById(shipmentId, client, true);
     if (!s) throw new AppError('SHIPMENT_NOT_FOUND', 'Envío no encontrado', 404);
     if (s.status !== 'requesting' && s.status !== 'pending') return s;
-    return applyOrderResponse(client, s, result.body);
+    return applyOutcome(client, s, outcome);
   });
 }
 
@@ -134,21 +126,39 @@ async function markRequestingError(shipmentId: string, message: string): Promise
   });
 }
 
-/** Falla del POST: error definitivo (fila 'error' + 422) o transitorio (queda 'requesting'). */
+/**
+ * Falla del POST del alta:
+ * - definitiva -> fila 'error' + AppError del adapter (422);
+ * - transitoria en un alta idempotente -> queda 'requesting' y el job la reenvía;
+ * - transitoria en un alta NO idempotente -> 'error' sin reintento (reenviar podría duplicarla).
+ * Un error que no es del cliente del transportista se relanza (la fila queda con su lease).
+ */
 export async function handleCreateFailure(
   shipment: Shipment,
   e: unknown
 ): Promise<{ shipment: Shipment; error: AppError | null }> {
-  if (!(e instanceof AndreaniError)) throw e;
-  if (isRetryable(e)) {
-    // Una creación real habría respondido 208 al reenviar: si tras 24 h / 12 intentos sigue sin
-    // confirmarse, el envío no existe en Andreani y se libera el pedido (estado 'error').
+  const adapter = getCarrierAdapter(shipment.carrier_code);
+  if (!adapter.isCarrierError(e)) throw e;
+  const name = await getCarrierName(shipment.carrier_code);
+
+  if (adapter.isRetryable(e)) {
+    if (!adapter.capabilities.idempotentCreate) {
+      const failed = await markRequestingError(shipment.id, unconfirmedCreateMessage(name));
+      return {
+        shipment: failed,
+        error: new AppError('CARRIER_CREATE_UNCONFIRMED', unconfirmedCreateMessage(name), 502, {
+          carrier: adapter.code
+        })
+      };
+    }
+    // Una creación real habría respondido al reenviar: si tras 24 h / 12 intentos sigue sin
+    // confirmarse, el envío no existe en el correo y se libera el pedido (estado 'error').
     const age = Date.now() - new Date(shipment.created_at).getTime();
     if (
       shipment.status === 'requesting' &&
       (age > REQUESTING_GIVE_UP_MS || shipment.poll_failures + 1 >= REQUESTING_GIVE_UP_FAILURES)
     ) {
-      const failed = await markRequestingError(shipment.id, REQUESTING_GIVE_UP_MESSAGE);
+      const failed = await markRequestingError(shipment.id, requestingGiveUpMessage(name));
       return { shipment: failed, error: null };
     }
     const updated = await shipmentRepository.updateShipment(shipment.id, {
@@ -157,117 +167,106 @@ export async function handleCreateFailure(
     });
     return { shipment: updated, error: null };
   }
-  const detail =
-    e.fieldErrors.length > 0 ? e.fieldErrors.map((f) => f.message).join('; ') : e.message;
+
+  const rejection = adapter.describeCreateRejection(e);
   const updated = await shipmentRepository.updateShipment(shipment.id, {
     status: 'error',
-    error_message: detail,
+    error_message: rejection.detail,
     next_poll_at: null
   });
-  return {
-    shipment: updated,
-    error: new AppError(
-      'ANDREANI_VALIDATION',
-      `Andreani rechazó el envío: ${detail}`,
-      422,
-      e.fieldErrors
-    )
-  };
+  return { shipment: updated, error: rejection.error };
 }
 
-async function pollRequesting(s: Shipment): Promise<Shipment> {
+async function pollRequesting(
+  s: Shipment,
+  adapter: CarrierAdapter,
+  name: string
+): Promise<Shipment> {
   if (!s.request_payload) return s;
+  // Alta no idempotente: el proceso murió sin respuesta. Reenviar podría duplicar el envío.
+  if (!adapter.capabilities.idempotentCreate) {
+    return markRequestingError(s.id, unconfirmedCreateMessage(name));
+  }
   // Si el pedido ya no está activo (cancelado, reembolsado...) no se reenvía el alta.
   const order = await findOrderById(s.order_id);
   if (!order || !CREATABLE_ORDER_STATUSES.includes(order.status)) {
     return markRequestingError(
       s.id,
-      `El pedido ya no admite envío (estado: ${order?.status ?? 'inexistente'}); no se reenvió el alta a Andreani`
+      `El pedido ya no admite envío (estado: ${order?.status ?? 'inexistente'}); no se reenvió el alta a ${name}`
     );
   }
   try {
-    const result = await getAndreaniClient().createOrder(
-      s.request_payload as AndreaniCreateOrderRequest
-    );
-    return await applyCreateResult(s.id, result);
+    return await applyCreateResult(s.id, await adapter.createOrder(s.request_payload));
   } catch (e) {
     return (await handleCreateFailure(s, e)).shipment;
   }
 }
 
-async function pollPending(s: Shipment): Promise<Shipment> {
+/**
+ * El transportista no ofrece la consulta que este estado necesita: se deja de pollear (si no, el
+ * claim lo volvería a tomar en cada lease para siempre).
+ */
+function stopPolling(s: Shipment): Promise<Shipment> {
+  return shipmentRepository.updateShipment(s.id, { next_poll_at: null });
+}
+
+async function pollPending(s: Shipment, adapter: CarrierAdapter): Promise<Shipment> {
+  if (!adapter.getOrderStatus) return stopPolling(s);
   if (!s.tracking_number) return s;
-  const body = await getAndreaniClient().getOrder(s.tracking_number);
+  const outcome = await adapter.getOrderStatus(s);
   return transaction(async (client) => {
     const fresh = await shipmentRepository.findById(s.id, client, true);
     if (!fresh || fresh.status !== 'pending') return fresh ?? s;
-    return applyOrderResponse(client, fresh, body);
+    return applyOutcome(client, fresh, outcome);
   });
 }
 
-async function pollTraces(s: Shipment): Promise<Shipment> {
+async function pollTraces(s: Shipment, adapter: CarrierAdapter): Promise<Shipment> {
+  if (!adapter.getEvents) return stopPolling(s);
   if (!s.tracking_number) return s;
-  let traces: AndreaniTraceEvent[];
-  try {
-    traces = await getAndreaniClient().getTraces(s.tracking_number);
-  } catch (e) {
-    // Sin trazas todavía: no es un error, solo se reprograma.
-    if (e instanceof AndreaniError && e.code === 'NOT_FOUND') traces = [];
-    else throw e;
-  }
-  await ingestEvents(s.id, traces.map(traceToEventInput), 'pull');
+  const events = await adapter.getEvents(s);
+  await ingestEvents(s.id, events, 'pull');
   return (await shipmentRepository.findById(s.id)) ?? s;
 }
 
-async function pollCancelling(s: Shipment): Promise<Shipment> {
+async function pollCancelling(
+  s: Shipment,
+  adapter: CarrierAdapter,
+  name: string
+): Promise<Shipment> {
+  if (!adapter.getCancellation) return stopPolling(s);
   if (!s.tracking_number) return s;
-  const answer = await getAndreaniClient().getCancellation(s.tracking_number);
-  const state = (answer.state ?? '').trim().toLowerCase();
+  const answer = await adapter.getCancellation(s);
 
   return transaction(async (client) => {
     const fresh = await shipmentRepository.findById(s.id, client, true);
     if (!fresh || fresh.status !== 'cancelling') return fresh ?? s;
 
-    if (state.startsWith('acept')) {
-      const updated = await shipmentRepository.updateShipment(
-        s.id,
-        {
-          status: 'cancelled',
-          cancelled_at: new Date(),
-          andreani_state: answer.state,
-          next_poll_at: null,
-          error_message: null
-        },
-        client
-      );
-      await revertOrderToProcessing(
-        client,
-        s.order_id,
-        'Envío Andreani cancelado',
-        fresh.tracking_number
-      );
-      return updated;
+    if (answer.state === 'accepted') {
+      return markCancelled(client, fresh, name, answer.carrierState);
     }
 
-    if (state.startsWith('rechaz')) {
+    if (answer.state === 'rejected') {
       const events = await shipmentRepository.findEvents(s.id, client);
       const status: ShipmentStatus = deriveShipmentStatus(
         events.map((e) => ({
           event: e.event,
           cycle: e.cycle,
           reason: e.reason,
+          statusLabel: e.status_label,
           occurredAt: e.occurred_at
         })),
         fresh.service_type,
-        'created'
+        'created',
+        adapter.mapEvent
       );
       const delay = nextPollDelayMinutes(status);
       return shipmentRepository.updateShipment(
         s.id,
         {
           status,
-          andreani_state: answer.state,
-          error_message: `Cancelación rechazada: ${answer.razon ?? 'sin motivo informado'}`,
+          carrier_state: answer.carrierState,
+          error_message: `Cancelación rechazada: ${answer.reason ?? 'sin motivo informado'}`,
           next_poll_at: delay === null ? null : minutesFromNow(delay)
         },
         client
@@ -276,21 +275,49 @@ async function pollCancelling(s: Shipment): Promise<Shipment> {
 
     return shipmentRepository.updateShipment(
       s.id,
-      { andreani_state: answer.state, next_poll_at: minutesFromNow(15) },
+      { carrier_state: answer.carrierState, next_poll_at: minutesFromNow(15) },
       client
     );
   });
 }
 
+/** Envío cancelado en el correo: cierra el envío y el pedido vuelve a 'processing'. */
+export async function markCancelled(
+  client: PoolClient,
+  s: Shipment,
+  carrierName: string,
+  carrierState: string | null
+): Promise<Shipment> {
+  const updated = await shipmentRepository.updateShipment(
+    s.id,
+    {
+      status: 'cancelled',
+      cancelled_at: new Date(),
+      carrier_state: carrierState ?? undefined,
+      next_poll_at: null,
+      error_message: null
+    },
+    client
+  );
+  await revertOrderToProcessing(
+    client,
+    s.order_id,
+    `Envío ${carrierName} cancelado`,
+    s.tracking_number
+  );
+  return updated;
+}
+
 /** Misma lógica por estado para el job de polling y el refresh manual. */
 export async function pollShipment(s: Shipment): Promise<Shipment> {
+  const adapter = getCarrierAdapter(s.carrier_code);
   switch (s.status) {
     case 'requesting':
-      return pollRequesting(s);
+      return pollRequesting(s, adapter, await getCarrierName(s.carrier_code));
     case 'pending':
-      return pollPending(s);
+      return pollPending(s, adapter);
     case 'cancelling':
-      return pollCancelling(s);
+      return pollCancelling(s, adapter, await getCarrierName(s.carrier_code));
     case 'created':
     case 'in_transit':
     case 'out_for_delivery':
@@ -298,20 +325,16 @@ export async function pollShipment(s: Shipment): Promise<Shipment> {
     case 'delivery_failed':
     case 'returning':
     case 'incident':
-      return pollTraces(s);
+      return pollTraces(s, adapter);
     default:
       return s;
   }
 }
 
+/** Refresh manual del admin: alcanza con el entorno encendido (el switch del admin no lo frena). */
 export async function refreshShipment(shipmentId: string): Promise<Shipment> {
   const s = await shipmentRepository.findById(shipmentId);
   if (!s) throw new AppError('SHIPMENT_NOT_FOUND', 'Envío no encontrado', 404);
-  if (!isAndreaniEnabled()) throw andreaniDisabledError();
-  try {
-    return await pollShipment(s);
-  } catch (e) {
-    if (e instanceof AndreaniError) throw andreaniUnavailableError(e);
-    throw e;
-  }
+  const { adapter, name } = await assertCarrierOperable(s.carrier_code);
+  return guardedCarrierCall(adapter, name, () => pollShipment(s));
 }

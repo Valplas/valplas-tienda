@@ -104,7 +104,10 @@ router.get(
  * @swagger
  * /api/shipping/carriers:
  *   get:
- *     summary: Get active carriers (public)
+ *     summary: Transportistas propios activos (público)
+ *     description: >
+ *       Solo transportistas activos, no externos y no borrados, con columnas públicas
+ *       (id, name, code, logo_url). Los externos (Andreani, Correo Argentino) no se listan.
  *     tags: [Shipping]
  *     parameters:
  *       - in: query
@@ -122,7 +125,7 @@ router.get(
 router.get(
   '/carriers',
   validate(listShippingCarriersSchema, 'query'),
-  shippingController.getAllCarriers
+  shippingController.getPublicCarriers
 );
 
 // ============= SETTINGS (admin: depósito, canales y simulador) =============

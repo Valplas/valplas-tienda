@@ -245,7 +245,7 @@ const options: swaggerJsdoc.Options = {
       {
         name: 'Shipments',
         description:
-          'Envíos Andreani (backoffice): preview, alta, cancelación, etiqueta y sucursales'
+          'Envíos con transportistas integrados (backoffice): integraciones, preview, alta, cancelación, etiqueta y sucursales'
       },
       {
         name: 'Users',

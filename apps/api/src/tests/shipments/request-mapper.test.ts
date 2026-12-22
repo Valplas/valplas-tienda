@@ -4,7 +4,7 @@ import {
   toAndreaniPhone,
   remitoNumberFor,
   type CreateOrderRequestContext
-} from '../../modules/shipments/request-mapper.js';
+} from '../../modules/shipments/carriers/andreani/request-mapper.js';
 
 const branch = {
   id: '77',

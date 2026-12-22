@@ -19,11 +19,8 @@ vi.mock('../../modules/orders/order.repository.js', () => ({
 }));
 
 vi.mock('../../modules/shipments/shipment-auto.js', () => ({
-  tryAutoCreateForOrder: vi.fn()
-}));
-
-vi.mock('../../infrastructure/external/andreani/config.js', () => ({
-  getAndreaniConfig: vi.fn().mockReturnValue({ autoCreate: false })
+  tryAutoCreateForOrder: vi.fn(),
+  autoCreateCarrierCodes: vi.fn().mockReturnValue([])
 }));
 
 vi.mock('../../infrastructure/logger/index.js', () => ({
@@ -34,8 +31,10 @@ import { handleWebhook } from '../../modules/payments/payments.controller.js';
 import { fetchPayment } from '../../infrastructure/external/mercadopago.js';
 import * as orderRepository from '../../modules/orders/order.repository.js';
 import { logger } from '../../infrastructure/logger/index.js';
-import { tryAutoCreateForOrder } from '../../modules/shipments/shipment-auto.js';
-import { getAndreaniConfig } from '../../infrastructure/external/andreani/config.js';
+import {
+  autoCreateCarrierCodes,
+  tryAutoCreateForOrder
+} from '../../modules/shipments/shipment-auto.js';
 import { env } from '../../env.js';
 
 const DATA_ID = '123456789';
@@ -109,14 +108,14 @@ function mockOrder(status: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: false } as never);
+  vi.mocked(autoCreateCarrierCodes).mockReturnValue([]);
 });
 
 const flushImmediates = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-describe('MP webhook: auto-create de envío Andreani', () => {
+describe('MP webhook: auto-create de envío', () => {
   it('con el flag activo agenda tryAutoCreateForOrder tras pasar a processing', async () => {
-    vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: true } as never);
+    vi.mocked(autoCreateCarrierCodes).mockReturnValue(['andreani']);
     vi.mocked(tryAutoCreateForOrder).mockResolvedValue('created');
     mockPayment('approved');
     mockOrder('pending_payment');
@@ -142,7 +141,7 @@ describe('MP webhook: auto-create de envío Andreani', () => {
   });
 
   it('si tryAutoCreateForOrder rechaza, la respuesta sigue siendo 200', async () => {
-    vi.mocked(getAndreaniConfig).mockReturnValue({ autoCreate: true } as never);
+    vi.mocked(autoCreateCarrierCodes).mockReturnValue(['andreani']);
     vi.mocked(tryAutoCreateForOrder).mockRejectedValue(new Error('boom'));
     mockPayment('approved');
     mockOrder('pending_payment');

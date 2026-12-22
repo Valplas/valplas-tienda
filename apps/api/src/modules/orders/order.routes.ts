@@ -171,7 +171,7 @@ router.get('/:id', orderController.getOrderById);
  *       403:
  *         description: El usuario no es admin/owner
  *       409:
- *         description: ORDER_STATUS_CONFLICT (el estado cambió mientras se procesaba) o SHIPMENT_ACTIVE (el pedido tiene un envío activo con Andreani)
+ *         description: ORDER_STATUS_CONFLICT (el estado cambió mientras se procesaba) o SHIPMENT_ACTIVE (el pedido tiene un envío activo con un transportista)
  */
 router.patch(
   '/:id/status',

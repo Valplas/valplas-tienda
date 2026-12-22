@@ -24,6 +24,7 @@ import {
 import { errorHandler } from '../../shared/middleware/error.middleware.js';
 import { generateAccessToken } from '../../modules/auth/auth.service.js';
 import { createTestUser } from '../helpers.js';
+import { query } from '../../infrastructure/database/client.js';
 
 const ID = '00000000-0000-0000-0000-000000000001';
 let server: Server;
@@ -52,7 +53,9 @@ const ROUTES: [string, string][] = [
   ['POST', `/${ID}/discard`],
   ['GET', '/config'],
   ['GET', `/${ID}/label`],
-  ['POST', '/branches/search']
+  ['POST', '/branches/search'],
+  ['GET', '/integrations'],
+  ['PATCH', '/integrations/andreani']
 ];
 
 describe('role guard', () => {
@@ -72,7 +75,7 @@ describe('role guard', () => {
           Authorization: `Bearer ${user.accessToken}`,
           'Content-Type': 'application/json'
         },
-        body: method === 'POST' ? '{}' : undefined
+        body: method === 'POST' || method === 'PATCH' ? '{}' : undefined
       });
       expect(res.status, `${method} ${path}`).toBe(403);
     }
@@ -83,31 +86,70 @@ describe('validation', () => {
   const adminToken = () => generateAccessToken({ id: ID, email: 'a@vitest.local', role: 'admin' });
 
   it('schema rejects service_type drone and kilos 0', () => {
-    expect(createShipmentSchema.safeParse({ service_type: 'drone' }).success).toBe(false);
+    expect(
+      createShipmentSchema.safeParse({ carrier: 'andreani', service_type: 'drone' }).success
+    ).toBe(false);
     expect(
       createShipmentSchema.safeParse({
+        carrier: 'andreani',
         service_type: 'home_delivery',
         packages: [{ kilos: 0, volume_cm3: 100 }]
       }).success
     ).toBe(false);
     expect(
       createShipmentSchema.safeParse({
+        carrier: 'andreani',
         service_type: 'home_delivery',
-        packages: [{ kilos: 2, volume_cm3: 100, largo_cm: 10 }]
+        packages: [{ kilos: 2, volume_cm3: 100, largo_cm: 10 }],
+        carrier_fields: { localidad: 'CABA' }
       }).success
     ).toBe(true);
   });
 
-  it('preview query rejects service_type drone', () => {
-    expect(previewQuerySchema.safeParse({ service_type: 'drone' }).success).toBe(false);
+  it('schema requires a well-formed carrier', () => {
+    expect(createShipmentSchema.safeParse({ service_type: 'home_delivery' }).success).toBe(false);
     expect(
-      previewQuerySchema.safeParse({ service_type: 'branch_pickup', branch_id: '99' }).success
+      createShipmentSchema.safeParse({ carrier: 'DROP TABLE', service_type: 'home_delivery' })
+        .success
+    ).toBe(false);
+    expect(
+      createShipmentSchema.safeParse({
+        carrier: 'andreani',
+        service_type: 'home_delivery',
+        carrier_fields: { localidad: 1 }
+      }).success
+    ).toBe(false);
+  });
+
+  it('preview query rejects service_type drone', () => {
+    expect(
+      previewQuerySchema.safeParse({ carrier: 'andreani', service_type: 'drone' }).success
+    ).toBe(false);
+    expect(
+      previewQuerySchema.safeParse({
+        carrier: 'andreani',
+        service_type: 'branch_pickup',
+        branch_id: '99'
+      }).success
     ).toBe(true);
+    expect(previewQuerySchema.safeParse({ service_type: 'branch_pickup' }).success).toBe(false);
+    expect(
+      previewQuerySchema.safeParse({ carrier: 'andreani', carrier_fields: '{"localidad":"X"}' })
+        .success
+    ).toBe(true);
+    expect(
+      previewQuerySchema.safeParse({ carrier: 'andreani', carrier_fields: 'not json' }).success
+    ).toBe(false);
   });
 
   it('branches search body accepts a postcode and rejects limit over 50', () => {
-    expect(branchesSearchSchema.safeParse({ postcode: '1043' }).success).toBe(true);
-    expect(branchesSearchSchema.safeParse({ postcode: '1043', limit: 51 }).success).toBe(false);
+    expect(branchesSearchSchema.safeParse({ carrier: 'andreani', postcode: '1043' }).success).toBe(
+      true
+    );
+    expect(
+      branchesSearchSchema.safeParse({ carrier: 'andreani', postcode: '1043', limit: 51 }).success
+    ).toBe(false);
+    expect(branchesSearchSchema.safeParse({ postcode: '1043' }).success).toBe(false);
     expect(branchesSearchSchema.safeParse({}).success).toBe(false);
   });
 
@@ -115,27 +157,29 @@ describe('validation', () => {
     const res = await fetch(`${base}/orders/${ID}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ service_type: 'drone' })
+      body: JSON.stringify({ carrier: 'andreani', service_type: 'drone' })
     });
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('admin POST /branches/search answers 503 when disabled', async () => {
+  it('admin POST /branches/search answers 409 CARRIER_DISABLED when the env turns it off', async () => {
     const res = await fetch(`${base}/branches/search`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ postcode: '1043' })
+      body: JSON.stringify({ carrier: 'andreani', postcode: '1043' })
     });
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe('ANDREANI_DISABLED');
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe('CARRIER_DISABLED');
+    expect(body.error.details).toMatchObject({ carrier: 'andreani', reason: 'env_disabled' });
   });
 
   it('admin POST /branches/search rejects an invalid postcode with 400', async () => {
     const res = await fetch(`${base}/branches/search`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ postcode: '1' })
+      body: JSON.stringify({ carrier: 'andreani', postcode: '1' })
     });
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe('VALIDATION_ERROR');
@@ -143,15 +187,15 @@ describe('validation', () => {
 });
 
 describe('GET /config', () => {
-  it('admin gets enabled/mode/autoCreate and nothing else', async () => {
+  it('admin gets only the active carriers (none when the env turns them off)', async () => {
     const adminToken = generateAccessToken({ id: ID, email: 'a@vitest.local', role: 'admin' });
     const res = await fetch(`${base}/config`, {
       headers: { Authorization: `Bearer ${adminToken}` }
     });
     expect(res.status).toBe(200);
     const data = (await res.json()).data;
-    expect(Object.keys(data).sort()).toEqual(['autoCreate', 'enabled', 'mode']);
-    expect(data.enabled).toBe(false);
+    expect(Object.keys(data)).toEqual(['carriers']);
+    expect(data.carriers).toEqual([]);
   });
 
   it('discard of an unknown shipment answers 404 for an admin', async () => {
@@ -161,5 +205,92 @@ describe('GET /config', () => {
       headers: { Authorization: `Bearer ${adminToken}` }
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('integrations (env > admin)', () => {
+  const adminToken = () => generateAccessToken({ id: ID, email: 'a@vitest.local', role: 'admin' });
+  const json = { 'Content-Type': 'application/json' };
+
+  it('GET lists integrated carriers with env and admin state, without secrets', async () => {
+    const res = await fetch(`${base}/integrations`, {
+      headers: { Authorization: `Bearer ${adminToken()}` }
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()).data as Record<string, unknown>[];
+    const andreani = data.find((c) => c.code === 'andreani');
+    expect(andreani).toMatchObject({
+      name: 'Andreani',
+      integrated: true,
+      envKey: 'ANDREANI_MODE',
+      envEnabled: false,
+      active: false,
+      reason: 'env_disabled'
+    });
+    expect(typeof andreani?.activeShipments).toBe('number');
+    // Sin adapter (flete propio, carriers manuales): no son integraciones
+    expect(data.some((c) => c.code === 'flete_valplas')).toBe(false);
+    expect(JSON.stringify(data)).not.toMatch(/password|secret|token/i);
+  });
+
+  it('GET ?active=true filters out inactive carriers; ?active=false keeps them', async () => {
+    const headers = { Authorization: `Bearer ${adminToken()}` };
+    const active = (await (await fetch(`${base}/integrations?active=true`, { headers })).json())
+      .data as { code: string }[];
+    expect(active.some((c) => c.code === 'andreani')).toBe(false);
+    const inactive = (await (await fetch(`${base}/integrations?active=false`, { headers })).json())
+      .data as { code: string }[];
+    expect(inactive.some((c) => c.code === 'andreani')).toBe(true);
+    const bad = await fetch(`${base}/integrations?active=maybe`, { headers });
+    expect(bad.status).toBe(400);
+  });
+
+  it('PATCH enabled:true with the env off -> 409 CARRIER_ENV_DISABLED (env wins)', async () => {
+    const res = await fetch(`${base}/integrations/andreani`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken()}`, ...json },
+      body: JSON.stringify({ enabled: true })
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe('CARRIER_ENV_DISABLED');
+  });
+
+  it('PATCH enabled:false turns the admin switch off even with the env off', async () => {
+    try {
+      const res = await fetch(`${base}/integrations/andreani`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken()}`, ...json },
+        body: JSON.stringify({ enabled: false })
+      });
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({
+        code: 'andreani',
+        adminEnabled: false,
+        active: false,
+        reason: 'env_disabled'
+      });
+      const row = await query<{ is_active: boolean }>(
+        "SELECT is_active FROM shipping_carriers WHERE code = 'andreani'"
+      );
+      expect(row.rows[0].is_active).toBe(false);
+    } finally {
+      await query("UPDATE shipping_carriers SET is_active = true WHERE code = 'andreani'");
+    }
+  });
+
+  it('PATCH validates the body and the carrier', async () => {
+    const bad = await fetch(`${base}/integrations/andreani`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken()}`, ...json },
+      body: JSON.stringify({ enabled: 'yes' })
+    });
+    expect(bad.status).toBe(400);
+    const unknown = await fetch(`${base}/integrations/flete_valplas`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken()}`, ...json },
+      body: JSON.stringify({ enabled: false })
+    });
+    expect(unknown.status).toBe(404);
+    expect((await unknown.json()).error.code).toBe('CARRIER_NOT_INTEGRATED');
   });
 });

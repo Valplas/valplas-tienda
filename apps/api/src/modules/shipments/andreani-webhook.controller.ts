@@ -9,7 +9,8 @@ import { timingSafeEqual } from 'crypto';
 import type { Request, Response } from 'express';
 import { getAndreaniConfig } from '../../infrastructure/external/andreani/config.js';
 import { logger } from '../../infrastructure/logger/index.js';
-import { pushToEventInput, type AndreaniPushPayload } from './event-mapping.js';
+import { ANDREANI_CODE } from './carriers/andreani/adapter.js';
+import { pushToEventInput, type AndreaniPushPayload } from './carriers/andreani/events.js';
 import { ingestEvents } from './shipment-ingest.js';
 import * as shipmentRepository from './shipment.repository.js';
 
@@ -87,7 +88,10 @@ export async function handleAndreaniPush(req: Request, res: Response): Promise<v
       return;
     }
 
-    const shipment = await shipmentRepository.findByTrackingNumber(body.NumeroDeEnvio);
+    const shipment = await shipmentRepository.findByTrackingNumber(
+      ANDREANI_CODE,
+      body.NumeroDeEnvio
+    );
     if (!shipment) {
       logger.warn('Andreani push: envío desconocido', { trackingNumber: body.NumeroDeEnvio });
       badPayload(res, 'Envío desconocido');
