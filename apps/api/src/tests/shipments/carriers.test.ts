@@ -217,7 +217,7 @@ describe('availability: env > admin', () => {
     );
     const mine = (await listIntegrations()).find((c) => c.code === code);
     expect(mine?.activeShipments).toBe(1);
-    await query(`UPDATE shipments SET status = 'delivered' WHERE id = $1`, [s.id]);
+    await query("UPDATE shipments SET status = 'delivered' WHERE id = $1", [s.id]);
     const after = (await listIntegrations()).find((c) => c.code === code);
     expect(after?.activeShipments).toBe(0);
   });
