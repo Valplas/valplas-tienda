@@ -91,3 +91,20 @@ export const updateAdminOrderSchema = z.object({
   items: z.array(updateAdminOrderItemSchema).min(1),
   shipping_cost_mode: z.enum(['keep', 'recalculate']).optional().default('keep')
 });
+
+// ============= FALTANTES (backorders) =============
+
+export const backorderParamsSchema = z.object({
+  id: z.string().uuid(),
+  productId: z.string().uuid()
+});
+
+export const markBackorderArrivedSchema = z.object({
+  // Unidades que entraron y se suman al stock antes de reponer; 0/ausente si ya se cargaron
+  received_units: z.number().int().min(0).max(1_000_000).optional()
+});
+
+export const pendingBackordersQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(20)
+});

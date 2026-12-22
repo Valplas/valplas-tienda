@@ -369,12 +369,15 @@ router.get(
  *                     responde 400 VALIDATION_ERROR). Por presentación: { product_id,
  *                     price_list_id, quantity } (bultos). Por unidades: { product_id, units }; el
  *                     servidor elige la combinación exacta más barata de presentaciones. Varios
- *                     ítems units del mismo producto se planifican juntos (suma).
+ *                     ítems units del mismo producto se planifican juntos (suma). backorder_units
+ *                     (solo con units, 1..units): unidades sin stock autorizadas; el ítem entra si
+ *                     units <= disponible + backorder_units.
  *                   properties:
  *                     product_id: { type: string, format: uuid }
  *                     price_list_id: { type: string, format: uuid }
  *                     quantity: { type: integer, minimum: 1, description: Bultos de la presentación }
  *                     units: { type: integer, minimum: 1, maximum: 100000, description: Unidades sueltas pedidas (modo units) }
+ *                     backorder_units: { type: integer, minimum: 1, description: "Faltante confirmado (solo modo units): unidades sin stock que el equipo autorizó vender (máximo)" }
  *     responses:
  *       200:
  *         description: |
@@ -385,7 +388,7 @@ router.get(
  *           ("1-3" | "2" | null), total }. error = { code, message } con SHIPPING_NOT_CONFIGURED,
  *           ADDRESS_NOT_FOUND (no se pudo ubicar la dirección; /orders responde lo mismo como ADDRESS_NOT_LOCATED), OUT_OF_RANGE, SHIPPING_UNAVAILABLE o ADDRESS_REQUIRED (solo postcode, options vacío). estimatedDays es "1-3", "2" o null.
  *           items = líneas cotizadas planas (cada una con label y description de la presentación).
- *           requested = una entrada por ítem recibido, en orden: { productId, units, subtotal,
+ *           requested = una entrada por ítem recibido, en orden: { productId, units, backorderUnits, subtotal,
  *           breakdown: [líneas] }. Si dos ítems units comparten producto, el primero lleva el
  *           breakdown y el subtotal completos; los siguientes vienen con breakdown [], subtotal 0
  *           y mergedInto = índice del primero. problems puede incluir UNITS_NOT_ACHIEVABLE
@@ -420,12 +423,13 @@ router.post('/quote', validateBody(quoteSchema), botController.quote);
  *                 type: array
  *                 items:
  *                   type: object
- *                   description: "Mismos formatos que /quote: { product_id, price_list_id, quantity } o { product_id, units }"
+ *                   description: "Mismos formatos que /quote: { product_id, price_list_id, quantity } o { product_id, units, backorder_units? }"
  *                   properties:
  *                     product_id: { type: string, format: uuid }
  *                     price_list_id: { type: string, format: uuid }
  *                     quantity: { type: integer, minimum: 1 }
  *                     units: { type: integer, minimum: 1, maximum: 100000 }
+ *                     backorder_units: { type: integer, minimum: 1, description: "Faltante confirmado: la orden reserva solo lo que hay en stock y guarda el resto a reponer" }
  *     responses:
  *       201:
  *         description: '{ order, paymentUrl, created: true }. paymentUrl null = Mercado Pago falló: reintentar con /payment-link'
@@ -434,7 +438,7 @@ router.post('/quote', validateBody(quoteSchema), botController.quote);
  *       400:
  *         description: INVALID_SHIPPING_ADDRESS | INVALID_CARRIER | PRODUCT_NOT_FOUND | PRODUCT_UNAVAILABLE | PRICE_TIER_NOT_FOUND | SHIPPING_NOT_CONFIGURED | OUT_OF_RANGE | ADDRESS_NOT_LOCATED (la dirección no se pudo ubicar) | SHIPPING_UNAVAILABLE (Google no responde: reintentar). INVALID_CARRIER = shipping_carrier_id no es el transportista que devolvió /quote para el canal bot
  *       409:
- *         description: INSUFFICIENT_STOCK | IDEMPOTENCY_KEY_CONFLICT | UNITS_PLAN_MISMATCH (modo units, las presentaciones cambiaron - volver a cotizar)
+ *         description: INSUFFICIENT_STOCK (details { productId, available, requested }, en unidades) | IDEMPOTENCY_KEY_CONFLICT | UNITS_PLAN_MISMATCH (modo units, las presentaciones cambiaron - volver a cotizar)
  *       422:
  *         description: "UNITS_NOT_ACHIEVABLE (modo units): details { productId, requested, nearestBelow, nearestAbove }"
  */

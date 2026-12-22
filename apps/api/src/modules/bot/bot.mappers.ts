@@ -168,6 +168,7 @@ export function toBotQuoteLine(
     bundle_price: line.unit_price,
     subtotal: line.subtotal,
     available_stock: line.available_stock,
+    backorder_units: line.backorder_units,
     label: presentation?.label ?? null,
     description: presentation?.description ?? null
   };
@@ -237,21 +238,20 @@ export function toBotOrder(order: OrderWithDetails) {
       province: order.shipping_province,
       postcode: order.shipping_postcode
     },
-    items: order.items.map((item) => {
-      // bundle_size_snapshot viene del SELECT explícito de findOrderWithDetails
-      const { bundle_size_snapshot: bundleSize } = item as typeof item & {
-        bundle_size_snapshot?: number;
-      };
-      return {
-        product_id: item.product_id,
-        product_name: item.product_name,
-        product_sku: item.product_sku,
-        quantity: item.quantity,
-        bundle_size: bundleSize ?? 1,
-        bundle_price: item.unit_price,
-        subtotal: item.subtotal,
-        presentation_label: item.presentation_label_snapshot ?? null
-      };
-    })
+    items: order.items.map((item) => ({
+      product_id: item.product_id,
+      product_name: item.product_name,
+      product_sku: item.product_sku,
+      quantity: item.quantity,
+      // bundle_size_snapshot y real_quantity vienen del SELECT explícito de findOrderWithDetails
+      bundle_size: item.bundle_size_snapshot ?? 1,
+      units: item.real_quantity ?? item.quantity * (item.bundle_size_snapshot ?? 1),
+      bundle_price: item.unit_price,
+      subtotal: item.subtotal,
+      presentation_label: item.presentation_label_snapshot ?? null,
+      // Faltante confirmado: unidades a reponer y cuándo llegaron (null = pendiente)
+      backorder_units: item.backorder_units ?? 0,
+      backorder_arrived_at: item.backorder_arrived_at ?? null
+    }))
   };
 }

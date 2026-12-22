@@ -224,6 +224,7 @@ mismo ítem** (un ítem con `units` junto con `price_list_id` o `quantity` respo
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{ product_id, price_list_id, quantity }` (histórico) | `quantity` = cantidad de **bultos** de esa presentación (3 bultos de 10 = `quantity: 3`). `price_list_id` obligatorio. Sigue funcionando igual que siempre (las claves extra se ignoran) |
 | `{ product_id, units }` (nuevo)                       | `units` = unidades de venta (1 a 100000). El servidor elige la combinación **exacta más barata** de presentaciones                                                                       |
+| `{ product_id, units, backorder_units }`              | Igual, vendiendo hasta `backorder_units` unidades **sin stock** que el equipo confirmó reponer (faltante confirmado, ver [§16](#16-faltantes-confirmados-backorder_units-2026-12))       |
 
 - Con `units`, la API reparte las unidades en presentaciones sin pasarse ni quedarse corta. Pedir 12
   paquetes cuesta 1 bulto de 10 + 2 paquetes (no 12 paquetes sueltos).
@@ -702,7 +703,7 @@ funcionando sin cambios.
 ```
 
 - **`items`** son las líneas planas que se cobran (una por presentación). **`requested`** tiene una
-  entrada por cada ítem que mandaste, en el mismo orden: `{ productId, units, subtotal, breakdown }`,
+  entrada por cada ítem que mandaste, en el mismo orden: `{ productId, units, backorderUnits, subtotal, breakdown }`,
   donde `breakdown` son las líneas (mismo formato que `items`) en las que se resolvió ese ítem. `units`:
   en un ítem por `units` es la cantidad de unidades que pidió ese ítem; en un ítem histórico (por
   presentación) es la suma de `units` de sus líneas. Un ítem `units` fusionado con uno anterior del mismo
@@ -715,7 +716,8 @@ funcionando sin cambios.
   - `PRICE_TIER_NOT_FOUND` `{ productId, productName, priceListId }`. En modo `units` no hay lista
     elegida: `priceListId` es `null`.
   - `INSUFFICIENT_STOCK` `{ productId, productName, available, requested }`. `available` y
-    `requested` están en **unidades**, no en bultos.
+    `requested` están en **unidades**, no en bultos. Con stock en 0 también es este código (no
+    `PRODUCT_UNAVAILABLE`, que es solo para productos dados de baja). Con faltante confirmado, ver §16.
   - `UNITS_NOT_ACHIEVABLE` `{ productId, productName, requested, nearestBelow, nearestAbove }` (solo
     ítems por `units`). No hay combinación exacta de presentaciones para esas unidades; `nearestBelow` y
     `nearestAbove` son las cantidades alcanzables más cercanas (`null` si no hay de ese lado).
@@ -841,6 +843,9 @@ y `orderable: false`.
 - Si algún ítem tiene un problema, la orden **no se crea** y se responde el error del primer problema
   (mismos códigos que `problems` de `/quote`). Cotizá antes para mostrarle todo junto al cliente.
 - La orden queda en `pending_payment` y **reserva el stock** hasta que se paga, se cancela o vence.
+  Con faltante confirmado (`backorder_units`, §16) reserva solo las unidades que hay en stock.
+- Cada línea de la orden trae `units` (unidades reales), `backorderUnits` (a reponer, 0 si no hubo) y
+  `backorderArrivedAt` (`null` mientras no llegó).
 
 **201**: orden creada.
 
@@ -896,7 +901,8 @@ y `orderable: false`.
 Errores: `400 INVALID_SHIPPING_ADDRESS` (la dirección no es del cliente o está inactiva),
 `400 INVALID_CARRIER`, `400 PRODUCT_NOT_FOUND`, `400 PRODUCT_UNAVAILABLE`, `400 PRICE_TIER_NOT_FOUND`,
 `400 SHIPPING_NOT_CONFIGURED`, `400 OUT_OF_RANGE`, `400 ADDRESS_NOT_LOCATED`, `400 SHIPPING_UNAVAILABLE`,
-`400 LOCALITY_NOT_COVERED` (envío por zonas, §15), `409 INSUFFICIENT_STOCK`,
+`400 LOCALITY_NOT_COVERED` (envío por zonas, §15), `409 INSUFFICIENT_STOCK` (`error.details` trae
+`productId`, `available` y `requested`, en unidades),
 `409 IDEMPOTENCY_KEY_CONFLICT`, `409 UNITS_PLAN_MISMATCH` (modo `units`: las presentaciones
 cambiaron desde la cotización; volvé a cotizar; `error.details` solo trae `productId`), `422 UNITS_NOT_ACHIEVABLE` (modo `units`: no hay
 combinación exacta; `error.details` trae `productId`, `requested`, `nearestBelow`, `nearestAbove`),
@@ -1078,7 +1084,7 @@ horas respecto del hecho real (polling cada 30–360 min según el estado).
 | 403  | `CUSTOMER_INACTIVE`                                                     | Derivar a un asesor                                                                                                                                   |
 | 404  | `CUSTOMER_NOT_FOUND`                                                    | Volver a identificar con `POST /customers`: el admin puede haber unificado cuentas y cambiado el `customer.id`                                        |
 | 404  | `ORDER_NOT_FOUND` / `PRODUCT_NOT_FOUND`                                 | No existe o no es de ese cliente                                                                                                                      |
-| 409  | `INSUFFICIENT_STOCK`                                                    | Bajar la cantidad (ver `quote`)                                                                                                                       |
+| 409  | `INSUFFICIENT_STOCK`                                                    | Bajar la cantidad (ver `quote`) o, si el equipo confirma reponer, mandar `backorder_units` (§16)                                                      |
 | 409  | `UNITS_PLAN_MISMATCH`                                                   | Las presentaciones cambiaron: volvé a cotizar y confirmá el nuevo total con el cliente                                                                |
 | 409  | `IDEMPOTENCY_KEY_CONFLICT`                                              | Generar una clave nueva                                                                                                                               |
 | 409  | `EMAIL_IN_USE` / `PHONE_IN_USE`                                         | Crear el cliente sin email / derivar a un asesor                                                                                                      |
@@ -1297,3 +1303,51 @@ Con zonas, el envío **no** devuelve `ADDRESS_NOT_FOUND`/`ADDRESS_NOT_LOCATED`, 
 **Direcciones:** `isDeliverable` es `true` si la dirección cae en una zona (con los datos ya guardados) y
 `zoneName` dice cuál; `distanceKm` es `null`. La cotización puede encontrar la zona aunque la dirección
 diga `isDeliverable: false`, porque recién ahí se consulta el respaldo de Google: ante la duda, cotizá.
+
+## 16. Faltantes confirmados (`backorder_units`, 2026-12)
+
+Si el cliente pide 500 y hay 300, el bot puede confirmar con la persona a cargo que se reponen las 200
+que faltan y vender igual. Se activa en el bot con `ECOM_ACEPTA_FALTANTES=true`.
+
+**Request.** Campo opcional en los ítems por `units` de `/quote` y `/orders`:
+
+```json
+{ "product_id": "3f6c…", "units": 500, "backorder_units": 200 }
+```
+
+- `backorder_units` son las unidades **sin stock** que el equipo autorizó vender (1 a `units`). El ítem
+  se acepta si `units <= availableStock + backorder_units`. Vale también con stock en 0.
+- Solo en ítems por `units`: en un ítem por presentación, o mayor que `units`, responde
+  `400 VALIDATION_ERROR`. Sin el campo, todo funciona como antes.
+- Si el mismo producto viene en varios ítems `units`, los `backorder_units` se suman.
+- Es un **máximo**: la orden guarda lo que realmente falta al crearse. Si entre la autorización y la
+  orden entró stock, se usa primero el stock (con 450 disponibles, `units: 500, backorder_units: 200`
+  guarda 50 a reponer).
+
+**Verificación** (300 en stock):
+
+| `units` | `backorder_units` | Resultado                                                |
+| ------- | ----------------- | -------------------------------------------------------- |
+| 500     | –                 | `INSUFFICIENT_STOCK`, `available: 300`, `requested: 500` |
+| 500     | 200               | Se acepta: reserva 300, quedan 200 a reponer             |
+| 500     | 150               | `INSUFFICIENT_STOCK`, `available: 300`, `requested: 500` |
+| 300     | –                 | Se acepta                                                |
+
+**Respuestas.**
+
+- `/quote`: cada línea de `items` y cada entrada de `requested` traen `backorderUnits` (lo que se
+  guardaría a reponer). El `subtotal` se informa aunque falte stock, para mostrar el precio.
+- `/orders` `409 INSUFFICIENT_STOCK`: `error.details = { productId, available, requested }`.
+- La orden (`POST /orders` y `GET /orders/:orderNumber`): cada línea trae `units`, `backorderUnits` y
+  `backorderArrivedAt`.
+
+**Stock y reposición.**
+
+- La orden reserva y, al pagarse, descuenta **solo lo que había en stock**.
+- Las unidades a reponer quedan en el pedido y en el panel (`/admin/reposicion` y el detalle del
+  pedido). Cuando entra la mercadería, la persona a cargo aprieta **"Llegó"**: ahí se asignan al pedido
+  (se reservan si el pago está pendiente, se descuentan si ya se pagó).
+- Hasta que llegue, el pedido no se puede preparar, enviar ni editar.
+- Si el pedido se cancela o vence antes de que llegue, se devuelve solo lo reservado o descontado.
+- El bot puede seguir escribiendo `A reponer: 200 de Bolsa 40x50 (R12)` en `notes`: el panel lo muestra
+  en el detalle del pedido.

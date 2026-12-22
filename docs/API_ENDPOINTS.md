@@ -194,16 +194,26 @@ respuestas, en camelCase.
 
 ## 📋 Orders
 
-| Method | Endpoint                      | Auth | Roles                | Description                 |
-| ------ | ----------------------------- | ---- | -------------------- | --------------------------- |
-| GET    | `/orders/me`                  | ✅   | customer             | Listar mis pedidos          |
-| GET    | `/orders/me/summary`          | ✅   | customer             | Resumen de mis pedidos      |
-| POST   | `/orders`                     | ✅   | customer             | Crear pedido                |
-| GET    | `/orders/:id`                 | ✅   | -                    | Obtener pedido por ID       |
-| GET    | `/orders/number/:orderNumber` | ✅   | -                    | Obtener pedido por número   |
-| PATCH  | `/orders/:id/status`          | ✅   | admin, owner         | Actualizar estado de pedido |
-| POST   | `/orders/:id/cancel`          | ✅   | -                    | Cancelar pedido             |
-| GET    | `/orders`                     | ✅   | admin, owner, driver | Listar todos los pedidos    |
+| Method | Endpoint                                          | Auth | Roles        | Description                                                                                     |
+| ------ | ------------------------------------------------- | ---- | ------------ | ----------------------------------------------------------------------------------------------- |
+| GET    | `/orders/me`                                      | ✅   | customer     | Listar mis pedidos                                                                              |
+| GET    | `/orders/me/summary`                              | ✅   | customer     | Resumen de mis pedidos                                                                          |
+| POST   | `/orders`                                         | ✅   | customer     | Crear pedido                                                                                    |
+| GET    | `/orders/:id`                                     | ✅   | -            | Obtener pedido por ID                                                                           |
+| GET    | `/orders/number/:orderNumber`                     | ✅   | -            | Obtener pedido por número                                                                       |
+| PATCH  | `/orders/:id/status`                              | ✅   | admin, owner | Actualizar estado; 409 `BACKORDER_PENDING` al preparar/enviar con faltantes sin reponer         |
+| POST   | `/orders/:id/cancel`                              | ✅   | -            | Cancelar pedido                                                                                 |
+| GET    | `/orders/admin/all`                               | ✅   | admin, owner | Listar todos los pedidos (filtros, cursor o página)                                             |
+| POST   | `/orders/admin/create`                            | ✅   | admin, owner | Crear pedido para un cliente                                                                    |
+| PATCH  | `/orders/admin/:id`                               | ✅   | admin, owner | Editar ítems y dirección (solo "En proceso"); 409 `BACKORDER_PENDING` con faltantes sin reponer |
+| GET    | `/orders/admin/backorders`                        | ✅   | admin, owner | Faltantes confirmados del bot sin reponer, por (pedido, producto), paginado                     |
+| POST   | `/orders/admin/:id/backorders/:productId/arrived` | ✅   | admin, owner | "Llegó": `{ received_units? }` suma stock y asigna el faltante al pedido (reserva o descuenta)  |
+
+Faltantes confirmados (`order_items.backorder_units`, migración 067): el bot vende unidades sin stock
+que el equipo autorizó reponer. El pedido reserva y descuenta solo lo que había; el resto se asigna al
+pedido con "Llegó". Errores del "Llegó": 409 `INSUFFICIENT_STOCK` (cargá primero el stock),
+409 `BACKORDER_ALREADY_ARRIVED`, 409 `ORDER_NOT_ACTIVE` (cancelado, fallido o reembolsado),
+404 `BACKORDER_NOT_FOUND`. Ver [BOT_API.md §16](./BOT_API.md).
 
 ## 🚚 Shipping
 

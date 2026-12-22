@@ -364,6 +364,7 @@ export async function findOrderWithDetails(id: string): Promise<OrderWithDetails
         oi.id, oi.order_id, oi.product_id, oi.product_image_url,
         oi.quantity, oi.bundle_size_snapshot, oi.real_quantity,
         oi.unit_price, oi.subtotal, oi.price_list_id, oi.presentation_label_snapshot,
+        oi.backorder_units, oi.backorder_arrived_at,
         oi.created_at, oi.updated_at,
         p.name as product_name,
         p.sku as product_sku,
@@ -560,9 +561,10 @@ export async function createOrder(
         `INSERT INTO order_items (
           order_id, product_id, product_name, product_sku,
           quantity, real_quantity, bundle_size_snapshot,
-          unit_price, subtotal, price_list_id, presentation_label_snapshot
+          unit_price, subtotal, price_list_id, presentation_label_snapshot,
+          backorder_units
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
           order.id,
           it.product_id,
@@ -574,7 +576,9 @@ export async function createOrder(
           it.unit_price,
           it.subtotal,
           it.price_list_id ?? null,
-          it.presentation_label_snapshot ?? null
+          it.presentation_label_snapshot ?? null,
+          // Faltante confirmado (bot): el trigger reserva solo real_quantity - backorder_units
+          it.backorder_units ?? 0
         ]
       );
     }

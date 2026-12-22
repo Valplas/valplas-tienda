@@ -9,6 +9,7 @@ import { query, transaction } from '../../infrastructure/database/client.js';
 import { AppError } from '../../shared/middleware/error.middleware.js';
 import { findOrderById, revertOrderToProcessing } from '../orders/order.repository.js';
 import type { Order } from '../orders/order.types.js';
+import { assertNoPendingBackorders, findPendingBackorders } from '../orders/order-backorders.js';
 import {
   assertCarrierActive,
   assertCarrierOperable,
@@ -179,6 +180,13 @@ export async function previewForOrder(
   }
   const existing = await shipmentRepository.findBlockingByOrderId(orderId);
   if (existing) reasons.push('El pedido ya tiene un envío activo');
+  const pendingBackorders = await findPendingBackorders(orderId);
+  if (pendingBackorders.length > 0) {
+    const detail = pendingBackorders
+      .map((line) => `${line.units} u. de ${line.product_name}`)
+      .join(', ');
+    reasons.push(`Faltan reponer ${detail}: marcá "Llegó" cuando entre la mercadería`);
+  }
 
   const ctx = await buildContext(order, { ...opts, serviceType });
   const preview = await guardedCarrierCall(adapter, name, () => adapter.preview(ctx));
@@ -212,6 +220,10 @@ export async function createForOrder(
       409
     );
   }
+  await assertNoPendingBackorders(
+    orderId,
+    'El pedido tiene faltantes sin reponer. Marcá "Llegó" antes de generar el envío.'
+  );
   const { adapter, name } = await assertCarrierActive(input.carrier);
   const { serviceType } = input;
   if (!adapter.capabilities.serviceTypes.includes(serviceType)) {

@@ -4,6 +4,12 @@ import type { Request, Response, NextFunction } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { OrderStatus } from './order.types.js';
 import * as orderDomain from './order.domain.js';
+import * as backorderDomain from './order-backorders.js';
+import {
+  backorderParamsSchema,
+  markBackorderArrivedSchema,
+  pendingBackordersQuerySchema
+} from './order.validators.js';
 import { clearCartCookie } from '../cart/cart.service.js';
 import { ApiResponseBuilder as ApiResponse } from '../../shared/utils/api-response.js';
 import { logger } from '../../infrastructure/logger/index.js';
@@ -245,6 +251,35 @@ export async function getOrderSummary(req: Request, res: Response, next: NextFun
     const summary = await orderDomain.getUserOrderSummary(userId);
 
     return res.json(ApiResponse.success(summary));
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Faltantes sin reponer de pedidos activos (admin), paginado.
+ */
+export async function listPendingBackorders(req: Request, res: Response, next: NextFunction) {
+  try {
+    // validate() no reemplaza req.query: se vuelve a parsear para tener los defaults
+    const { page, limit } = pendingBackordersQuerySchema.parse(req.query);
+    const result = await backorderDomain.listPendingBackorders({ page, limit });
+    return res.json(ApiResponse.paginated(result.items, page, limit, result.total));
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * "Llegó": suma al pedido las unidades a reponer de un producto (admin).
+ */
+export async function markBackorderArrived(req: Request, res: Response, next: NextFunction) {
+  try {
+    const adminId = (req.user as AuthenticatedUser).userId;
+    const { id, productId } = backorderParamsSchema.parse(req.params);
+    const body = markBackorderArrivedSchema.parse(req.body ?? {});
+    const result = await backorderDomain.markBackorderArrived(id, productId, body, adminId);
+    return res.json(ApiResponse.success(result));
   } catch (error) {
     next(error);
   }

@@ -10,7 +10,10 @@ import {
   updateAdminOrderSchema,
   updateOrderStatusSchema,
   listOrdersSchema,
-  adminListOrdersSchema
+  adminListOrdersSchema,
+  backorderParamsSchema,
+  markBackorderArrivedSchema,
+  pendingBackordersQuerySchema
 } from './order.validators.js';
 
 const router = Router();
@@ -171,7 +174,7 @@ router.get('/:id', orderController.getOrderById);
  *       403:
  *         description: El usuario no es admin/owner
  *       409:
- *         description: ORDER_STATUS_CONFLICT (el estado cambió mientras se procesaba) o SHIPMENT_ACTIVE (el pedido tiene un envío activo con un transportista)
+ *         description: ORDER_STATUS_CONFLICT (el estado cambió mientras se procesaba), SHIPMENT_ACTIVE (el pedido tiene un envío activo con un transportista) o BACKORDER_PENDING (pasar a ready_to_ship/shipped con faltantes sin reponer; details.pending)
  */
 router.patch(
   '/:id/status',
@@ -331,12 +334,101 @@ router.post(
  *         description: Pedido actualizado (total = subtotal + costo de envío)
  *       400:
  *         description: ORDER_NOT_EDITABLE, INVALID_SHIPPING_ADDRESS, SHIPPING_ADDRESS_LOCKED (carrier externo), SHIPPING_COST_NOT_RECALCULABLE, y errores de cotización por distancia (SHIPPING_NOT_CONFIGURED, OUT_OF_RANGE, ADDRESS_NOT_LOCATED, SHIPPING_UNAVAILABLE)
+ *       409:
+ *         description: SHIPMENT_ACTIVE o BACKORDER_PENDING (faltantes sin reponer; marcar "Llegó" antes)
  */
 router.patch(
   '/admin/:id',
   requireRole(['admin', 'owner']),
   validate(updateAdminOrderSchema, 'body'),
   orderController.updateAdminOrder
+);
+
+// ============= FALTANTES (backorders) =============
+
+/**
+ * @swagger
+ * /api/orders/admin/backorders:
+ *   get:
+ *     summary: Faltantes sin reponer de pedidos activos (admin)
+ *     description: |
+ *       Una fila por (pedido, producto) con unidades vendidas sin stock (faltante confirmado del
+ *       bot) que todavía no llegaron. Excluye pedidos cancelados, fallidos y reembolsados. El
+ *       más viejo primero.
+ *     tags: [Orders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+ *     responses:
+ *       200:
+ *         description: |
+ *           Lista paginada. Cada fila: orderId, orderNumber, orderStatus, orderCreatedAt,
+ *           customerFirstName, customerLastName, customerPhone, productId, productName,
+ *           productSku, units (a reponer) y availableStock (disponible hoy).
+ *       403:
+ *         description: Solo admin/owner
+ */
+router.get(
+  '/admin/backorders',
+  requireRole(['admin', 'owner']),
+  validate(pendingBackordersQuerySchema, 'query'),
+  orderController.listPendingBackorders
+);
+
+/**
+ * @swagger
+ * /api/orders/admin/{id}/backorders/{productId}/arrived:
+ *   post:
+ *     summary: Marcar como llegado el faltante de un producto del pedido (admin)
+ *     description: |
+ *       Suma al pedido las unidades a reponer del producto. Con `received_units` primero se
+ *       cargan esas unidades al stock (la mercadería que entró). Si el pago está pendiente se
+ *       reservan; si ya se pagó se descuentan del stock. Queda registrado en el historial.
+ *     tags: [Orders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: path
+ *         name: productId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               received_units:
+ *                 type: integer
+ *                 minimum: 0
+ *                 description: Unidades que entraron y se suman al stock antes de reponer
+ *     responses:
+ *       200:
+ *         description: Faltante repuesto ({ orderId, orderNumber, productId, productName, units, receivedUnits })
+ *       404:
+ *         description: ORDER_NOT_FOUND, BACKORDER_NOT_FOUND
+ *       409:
+ *         description: |
+ *           INSUFFICIENT_STOCK (cargá primero el stock que llegó; details { productId, available,
+ *           requested }), BACKORDER_ALREADY_ARRIVED, ORDER_NOT_ACTIVE (cancelado, fallido o
+ *           reembolsado)
+ */
+router.post(
+  '/admin/:id/backorders/:productId/arrived',
+  requireRole(['admin', 'owner']),
+  validate(backorderParamsSchema, 'params'),
+  validate(markBackorderArrivedSchema, 'body'),
+  orderController.markBackorderArrived
 );
 
 export default router;

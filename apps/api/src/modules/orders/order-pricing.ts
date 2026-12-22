@@ -35,6 +35,11 @@ export interface PricedOrderLine {
   price_list_id?: string;
   /** Unidades disponibles (stock - reserved_stock) al momento de cotizar */
   available_stock: number;
+  /**
+   * Unidades de la línea vendidas sin stock (faltante confirmado del bot), a reponer. Los
+   * triggers reservan y descuentan solo real_quantity - backorder_units. 0 fuera del bot.
+   */
+  backorder_units: number;
   /** Texto de la presentación al comprar (ej: "Bulto · 10 paquetes"); no cambia si se renombra el tier */
   presentation_label_snapshot: string | null;
   /** Posición en el array de ítems recibido (las líneas con problema se omiten) */
@@ -86,6 +91,12 @@ export interface OrderPricingResult {
 export interface OrderPricingOptions {
   /** Canal de precio: de qué columna de lista salen los tiers. Default 'web'. */
   priceChannel?: PriceChannel;
+  /**
+   * Bot: unidades sin stock que el equipo autorizó vender, por producto (máximo). El producto
+   * entra si lo pedido no supera disponible + autorizado; las líneas guardan solo lo que
+   * realmente falta.
+   */
+  backorderAllowance?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -159,7 +170,8 @@ export async function priceOrderItems(
     const availableStock = product.stock - product.reservedStock;
     const requestedUnits = (requestedUnitsByProduct.get(item.product_id) ?? 0) + realQuantity;
     requestedUnitsByProduct.set(item.product_id, requestedUnits);
-    if (availableStock < requestedUnits) {
+    const allowedBackorder = options.backorderAllowance?.get(item.product_id) ?? 0;
+    if (availableStock + allowedBackorder < requestedUnits) {
       problems.push({
         code: 'INSUFFICIENT_STOCK',
         product_id: item.product_id,
@@ -182,6 +194,7 @@ export async function priceOrderItems(
       subtotal: itemSubtotal,
       price_list_id: item.price_list_id,
       available_stock: availableStock,
+      backorder_units: 0,
       presentation_label_snapshot: presentationSnapshot(
         describeLineTier(
           {
@@ -201,7 +214,36 @@ export async function priceOrderItems(
     });
   }
 
+  if (options.backorderAllowance) {
+    assignBackorders(lines, requestedUnitsByProduct, options.backorderAllowance);
+  }
+
   return { lines, subtotal: Math.round(subtotal * 100) / 100, problems };
+}
+
+/**
+ * Faltante efectivo por producto = min(autorizado, lo pedido que no cubre el stock). Si el stock
+ * subió desde que el equipo autorizó, se usa primero el stock. Se reparte entre las líneas del
+ * producto en orden, sin pasar las unidades de cada una. Modifica `lines`.
+ */
+function assignBackorders(
+  lines: PricedOrderLine[],
+  requestedUnitsByProduct: ReadonlyMap<string, number>,
+  allowance: ReadonlyMap<string, number>
+): void {
+  const remaining = new Map<string, number>();
+  for (const line of lines) {
+    if (remaining.has(line.product_id)) continue;
+    const requested = requestedUnitsByProduct.get(line.product_id) ?? 0;
+    const missing = Math.max(0, requested - line.available_stock);
+    remaining.set(line.product_id, Math.min(allowance.get(line.product_id) ?? 0, missing));
+  }
+  for (const line of lines) {
+    const left = remaining.get(line.product_id) ?? 0;
+    if (left <= 0) continue;
+    line.backorder_units = Math.min(left, line.real_quantity);
+    remaining.set(line.product_id, left - line.backorder_units);
+  }
 }
 
 /** Convierte un problema de pricing en el AppError que devuelve el checkout. */
@@ -226,7 +268,12 @@ export function pricingProblemToError(problem: OrderPricingProblem): AppError {
       return new AppError(
         'INSUFFICIENT_STOCK',
         `Stock insuficiente para ${problem.product_name}. Disponible: ${problem.available}, solicitado: ${problem.requested}`,
-        409
+        409,
+        {
+          product_id: problem.product_id,
+          available: problem.available,
+          requested: problem.requested
+        }
       );
     case 'UNITS_PLAN_MISMATCH':
       return new AppError(

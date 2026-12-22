@@ -64,7 +64,10 @@ export interface Order {
   total: number;
   paymentMethod: string;
   paymentId: string | null;
-  notes: string | null;
+  /** Notas del cliente al comprar (el bot escribe acá, p. ej. "A reponer: ...") */
+  customerNotes?: string | null;
+  /** Notas internas: solo llegan en el detalle admin */
+  adminNotes?: string | null;
   shippingAddress?: OrderShippingAddress;
   shippingCarrier?: {
     id: string;
@@ -85,6 +88,13 @@ export interface Order {
     unitPrice: number;
     subtotal: number;
     presentationLabelSnapshot?: string | null;
+    /** Solo en el detalle */
+    bundleSizeSnapshot?: number;
+    realQuantity?: number;
+    /** Unidades vendidas sin stock (faltante confirmado del bot), a reponer */
+    backorderUnits?: number;
+    /** Cuándo se marcó "Llegó"; null = faltante pendiente */
+    backorderArrivedAt?: string | null;
   }>;
   user?: OrderUser;
   trackingNumber?: string | null;
@@ -306,5 +316,67 @@ export async function adminUpdateOrder(
   });
   if (!res.success || !res.data)
     throw new Error(res.error?.message ?? 'Error al actualizar pedido');
+  return res.data;
+}
+
+// ============= FALTANTES (backorders) =============
+
+/** Faltante sin reponer de un pedido activo: una fila por (pedido, producto). */
+export interface PendingBackorder {
+  orderId: string;
+  orderNumber: string;
+  orderStatus: OrderStatus;
+  orderCreatedAt: string;
+  customerFirstName: string | null;
+  customerLastName: string | null;
+  customerPhone: string | null;
+  productId: string;
+  productName: string;
+  productSku: string;
+  /** Unidades a reponer */
+  units: number;
+  /** Disponible hoy (stock - reservado) */
+  availableStock: number;
+}
+
+export async function getPendingBackorders(params: { page: number; limit: number }) {
+  const res = await get<PendingBackorder[]>(
+    `/orders/admin/backorders?page=${params.page}&limit=${params.limit}`
+  );
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'Error al cargar los faltantes');
+  }
+  return {
+    items: res.data,
+    total: res.pagination?.total ?? res.data.length,
+    totalPages: res.pagination?.totalPages ?? 1
+  };
+}
+
+export interface BackorderArrivedResult {
+  orderId: string;
+  orderNumber: string;
+  productId: string;
+  productName: string;
+  units: number;
+  receivedUnits: number;
+}
+
+/**
+ * "Llegó": suma al pedido las unidades a reponer del producto. `receivedUnits` entra primero al
+ * stock (0 si ya se cargó desde el producto).
+ */
+export async function markBackorderArrived(
+  orderId: string,
+  productId: string,
+  receivedUnits: number
+): Promise<BackorderArrivedResult> {
+  const res = await post<BackorderArrivedResult>(
+    `/orders/admin/${orderId}/backorders/${productId}/arrived`,
+    { received_units: receivedUnits }
+  );
+  if (!res.success || !res.data) {
+    throw new Error(res.error?.message ?? 'No se pudo marcar el faltante como llegado');
+  }
   return res.data;
 }

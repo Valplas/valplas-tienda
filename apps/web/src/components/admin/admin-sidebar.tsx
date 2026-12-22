@@ -20,7 +20,8 @@ import {
   Calculator,
   GalleryHorizontal,
   Settings,
-  ListChecks
+  ListChecks,
+  PackagePlus
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -43,6 +44,12 @@ const navItems: NavItem[] = [
     title: 'Pedidos',
     href: '/admin/pedidos',
     icon: ShoppingCart
+  },
+  {
+    title: 'A reponer',
+    href: '/admin/reposicion',
+    icon: PackagePlus,
+    roles: [UserRole.ADMIN, UserRole.OWNER]
   },
   {
     title: 'Productos',
