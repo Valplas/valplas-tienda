@@ -79,13 +79,17 @@ const botPresentationItemSchema = z.object({
 });
 
 // Formato por unidades: el servidor arma la combinación exacta más barata de presentaciones.
+// `backorder_units`: unidades sin stock que el equipo autorizó vender (faltante confirmado). Es un
+// máximo: el pedido guarda solo lo que realmente falta al crearse.
 const botUnitsItemSchema = z.object({
   product_id: z.string().uuid(),
-  units: z.number().int().min(1).max(MAX_PLAN_UNITS)
+  units: z.number().int().min(1).max(MAX_PLAN_UNITS),
+  backorder_units: z.number().int().min(1).max(MAX_PLAN_UNITS).optional()
 });
 
-// Único conflicto real entre formatos: `units` junto con price_list_id o quantity. Se revisa
-// sobre el ítem crudo, antes de que cada esquema descarte las claves que no conoce.
+// Conflictos entre formatos: `units` junto con price_list_id o quantity, y `backorder_units`
+// fuera de un ítem por unidades. Se revisan sobre el ítem crudo, antes de que cada esquema
+// descarte las claves que no conoce (si no, un backorder_units suelto se ignoraría).
 export const botOrderItemSchema = z
   .record(z.string(), z.unknown())
   .superRefine((item, ctx) => {
@@ -94,6 +98,25 @@ export const botOrderItemSchema = z
         code: 'custom',
         message: 'units no se puede combinar con price_list_id ni quantity en el mismo ítem'
       });
+    }
+    if ('backorder_units' in item) {
+      if (!('units' in item)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['backorder_units'],
+          message: 'backorder_units solo se acepta en ítems por units'
+        });
+      } else if (
+        typeof item.backorder_units === 'number' &&
+        typeof item.units === 'number' &&
+        item.backorder_units > item.units
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['backorder_units'],
+          message: 'backorder_units no puede superar units'
+        });
+      }
     }
   })
   .pipe(z.union([botPresentationItemSchema, botUnitsItemSchema]));

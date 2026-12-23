@@ -32,8 +32,23 @@ import {
   AlertDialogTitle
 } from '@/components/ui/alert-dialog';
 import { CarrierShipmentCard } from '@/components/admin/carrier-shipment-card';
+import {
+  BackorderArrivedDialog,
+  type BackorderTarget
+} from '@/components/admin/backorder-arrived-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ArrowLeft, Package, Pencil, Printer, User, MapPin, CreditCard, Truck } from 'lucide-react';
+import {
+  ArrowLeft,
+  Package,
+  PackagePlus,
+  Pencil,
+  Printer,
+  User,
+  MapPin,
+  CreditCard,
+  Truck
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/utils';
 import { formatShippingBreakdown, googleMapsPointUrl } from '@/lib/formatters';
@@ -41,6 +56,30 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dayjs from 'dayjs';
 import { printOrder } from '@/lib/generate-order-pdf';
+
+/** Pedidos cerrados: no reservan ni descuentan stock, no hay nada que reponer. */
+const INACTIVE_STATUSES = ['cancelled', 'failed', 'refunded'];
+
+/** Faltantes sin reponer del pedido, sumados por producto. */
+function pendingBackorders(order: Order): BackorderTarget[] {
+  const byProduct = new Map<string, BackorderTarget>();
+  for (const item of order.items) {
+    if (!item.backorderUnits || item.backorderArrivedAt) continue;
+    const current = byProduct.get(item.productId);
+    if (current) {
+      current.units += item.backorderUnits;
+    } else {
+      byProduct.set(item.productId, {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        productId: item.productId,
+        productName: item.productName,
+        units: item.backorderUnits
+      });
+    }
+  }
+  return [...byProduct.values()];
+}
 
 export default function PedidoDetailPage({
   params: paramsPromise
@@ -57,6 +96,7 @@ export default function PedidoDetailPage({
   const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [backorderTarget, setBackorderTarget] = useState<BackorderTarget | null>(null);
 
   // Load order
   const loadOrder = useCallback(async () => {
@@ -119,6 +159,8 @@ export default function PedidoDetailPage({
 
   const validNextStatuses = getValidNextStatuses(order.status);
   const shippingAddress = order.shippingAddress;
+  const isActiveOrder = !INACTIVE_STATUSES.includes(order.status);
+  const backorders = isActiveOrder ? pendingBackorders(order) : [];
 
   return (
     <div className="space-y-6">
@@ -135,7 +177,8 @@ export default function PedidoDetailPage({
             Creado el {dayjs(order.createdAt).format('DD/MM/YYYY [a las] HH:mm')}
           </p>
         </div>
-        {order.status === 'processing' && (
+        {/* Con faltantes pendientes la API rechaza la edición (BACKORDER_PENDING) */}
+        {order.status === 'processing' && backorders.length === 0 && (
           <Button variant="outline" asChild>
             <Link href={`/admin/pedidos/${order.id}/editar`}>
               <Pencil className="h-4 w-4 mr-2" />
@@ -255,10 +298,12 @@ export default function PedidoDetailPage({
               <span className="text-sm text-muted-foreground">Transportista:</span>
               <span className="font-medium">{order.carrierName ?? '-'}</span>
             </div>
-            {order.notes && (
-              <div className="flex justify-between">
+            {order.customerNotes && (
+              <div className="flex justify-between gap-4">
                 <span className="text-sm text-muted-foreground">Notas:</span>
-                <span className="text-sm">{order.notes}</span>
+                <span className="text-sm text-right whitespace-pre-line">
+                  {order.customerNotes}
+                </span>
               </div>
             )}
           </CardContent>
@@ -286,6 +331,37 @@ export default function PedidoDetailPage({
           </CardContent>
         </Card>
       </div>
+
+      {/* Faltantes confirmados (bot) sin reponer */}
+      {backorders.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50/50">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <PackagePlus className="h-5 w-5" />
+              Faltantes a reponer
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Se vendieron sin stock. Cuando entre la mercadería, marcá &quot;Llegó&quot; para
+              asignarla al pedido. Hasta entonces no se puede preparar, enviar ni editar.
+            </p>
+            {backorders.map((backorder) => (
+              <div
+                key={backorder.productId}
+                className="flex flex-col gap-2 rounded-md border bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <span className="text-sm">
+                  <strong>{backorder.units} u.</strong> de {backorder.productName}
+                </span>
+                <Button size="sm" onClick={() => setBackorderTarget(backorder)}>
+                  Llegó
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Products Table */}
       <Card>
@@ -318,6 +394,22 @@ export default function PedidoDetailPage({
                           {item.presentationLabelSnapshot}
                         </p>
                       )}
+                      {!!item.backorderUnits &&
+                        (item.backorderArrivedAt ? (
+                          <p className="text-xs text-muted-foreground">
+                            {item.backorderUnits} u. repuestas el{' '}
+                            {dayjs(item.backorderArrivedAt).format('DD/MM')}
+                          </p>
+                        ) : (
+                          isActiveOrder && (
+                            <Badge
+                              variant="outline"
+                              className="mt-1 border-amber-400 bg-amber-50 text-amber-800"
+                            >
+                              A reponer: {item.backorderUnits}
+                            </Badge>
+                          )
+                        ))}
                     </TableCell>
                     <TableCell className="text-center">{item.quantity}</TableCell>
                     <TableCell className="text-right">{formatCurrency(item.unitPrice)}</TableCell>
@@ -358,6 +450,12 @@ export default function PedidoDetailPage({
           </div>
         </CardContent>
       </Card>
+
+      <BackorderArrivedDialog
+        target={backorderTarget}
+        onOpenChange={(open) => !open && setBackorderTarget(null)}
+        onArrived={loadOrder}
+      />
 
       {/* Confirm Status Change Dialog */}
       <AlertDialog open={confirmDialogOpen} onOpenChange={setConfirmDialogOpen}>

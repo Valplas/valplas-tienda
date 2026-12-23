@@ -7,15 +7,16 @@ import type { MergeCandidate, MergeResolution, MergeSuggestion } from './user-me
 /**
  * FKs a users que maneja el merge. El test de guard falla si aparece una nueva.
  * banners.created_by, store_settings.updated_by, shipping_channel_settings.updated_by,
- * shipping_price_zones.updated_by y shipments.created_by se ignoran a propósito: son
- * autoría de staff, la source queda soft-deleted (la FK sigue válida) y
- * merged_into_id ya traza a qué cuenta pasó.
+ * shipping_price_zones.updated_by, order_items.backorder_arrived_by y shipments.created_by se
+ * ignoran a propósito: son autoría de staff, la source queda soft-deleted (la FK sigue válida)
+ * y merged_into_id ya traza a qué cuenta pasó.
  */
 export const MERGE_HANDLED_FOREIGN_KEYS = [
   'banners.created_by',
   'store_settings.updated_by',
   'shipping_channel_settings.updated_by',
   'shipping_price_zones.updated_by',
+  'order_items.backorder_arrived_by',
   'shipments.created_by',
   'order_status_history.changed_by',
   'orders.user_id',

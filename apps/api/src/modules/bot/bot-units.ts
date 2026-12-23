@@ -18,7 +18,7 @@ import { MAX_PLAN_UNITS, planUnits, type PlannablePresentation } from '../orders
 
 export type BotItemInput =
   | { product_id: string; price_list_id: string; quantity: number }
-  | { product_id: string; units: number };
+  | { product_id: string; units: number; backorder_units?: number };
 
 export interface RequestedGroup {
   product_id: string;
@@ -58,17 +58,28 @@ export interface ExpandedBotItems {
   requestedGroups: RequestedGroup[];
   /** UNITS_NOT_ACHIEVABLE / PRICE_TIER_NOT_FOUND / PRODUCT_* (solo ítems `units`) */
   problems: OrderPricingProblem[];
+  /** Faltante autorizado por producto (suma de `backorder_units` de sus ítems `units`) */
+  backorderAllowance: Map<string, number>;
 }
 
-function isUnitsItem(item: BotItemInput): item is { product_id: string; units: number } {
+function isUnitsItem(
+  item: BotItemInput
+): item is { product_id: string; units: number; backorder_units?: number } {
   return 'units' in item;
 }
 
 export async function expandBotItems(items: BotItemInput[]): Promise<ExpandedBotItems> {
   const unitsByProduct = new Map<string, number>();
+  const backorderAllowance = new Map<string, number>();
   for (const item of items) {
     if (isUnitsItem(item)) {
       unitsByProduct.set(item.product_id, (unitsByProduct.get(item.product_id) ?? 0) + item.units);
+      if (item.backorder_units) {
+        backorderAllowance.set(
+          item.product_id,
+          (backorderAllowance.get(item.product_id) ?? 0) + item.backorder_units
+        );
+      }
     }
   }
 
@@ -217,7 +228,7 @@ export async function expandBotItems(items: BotItemInput[]): Promise<ExpandedBot
     }
   }
 
-  return { pricingItems, requestedGroups, problems, unitsPlans };
+  return { pricingItems, requestedGroups, problems, unitsPlans, backorderAllowance };
 }
 
 /**

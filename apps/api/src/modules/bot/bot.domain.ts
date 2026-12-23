@@ -294,7 +294,8 @@ export async function quote(input: QuoteInput) {
 
   const expanded = await expandBotItems(input.items);
   const pricing = await priceOrderItems(expanded.pricingItems, {
-    priceChannel: 'bot'
+    priceChannel: 'bot',
+    backorderAllowance: expanded.backorderAllowance
   });
   const { lines, subtotal } = pricing;
   const problems = [
@@ -335,9 +336,15 @@ export async function quote(input: QuoteInput) {
       (sum, pricingIndex) => sum + (linesByIndex.get(pricingIndex)?.real_quantity ?? 0),
       0
     );
+    // Faltante efectivo de las líneas del ítem (lo que realmente se va a reponer)
+    const backorderUnits = group.lineIndexes.reduce(
+      (sum, pricingIndex) => sum + (linesByIndex.get(pricingIndex)?.backorder_units ?? 0),
+      0
+    );
     return {
       product_id: group.product_id,
       units: group.kind === 'legacy' ? legacyUnits : group.units,
+      backorder_units: backorderUnits,
       subtotal: Math.round(breakdown.reduce((sum, line) => sum + line.subtotal, 0) * 100) / 100,
       breakdown,
       ...(group.merged_into !== undefined ? { merged_into: group.merged_into } : {})
@@ -453,7 +460,8 @@ export async function createOrder(input: CreateBotOrderInput) {
       {
         channel: BOT_CHANNEL,
         clientReference: input.idempotency_key,
-        deferPaymentLink: true
+        deferPaymentLink: true,
+        backorderAllowance: expanded.backorderAllowance
       }
     );
     created = result.order;

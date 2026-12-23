@@ -12,6 +12,7 @@ import { pinnedPoint } from '../shipping/address-distance.js';
 import type { GeoPoint } from '../../infrastructure/external/google-maps/index.js';
 import { priceOrderItems, pricingProblemToError } from './order-pricing.js';
 import { createPaymentLinkForOrder } from './order-payment.js';
+import { assertNoPendingBackorders } from './order-backorders.js';
 import type { CreateOrderChannelOptions } from './order.repository.js';
 import * as addressRepository from '../addresses/address.repository.js';
 import * as shippingRepository from '../shipping/shipping.repository.js';
@@ -182,6 +183,11 @@ export interface CreateOrderOptions extends CreateOrderChannelOptions {
    * y reintenta el link; el checkout web propaga el error).
    */
   deferPaymentLink?: boolean;
+  /**
+   * Bot: unidades sin stock autorizadas por producto (faltante confirmado). Las líneas guardan
+   * lo que realmente falta y los triggers reservan solo el resto.
+   */
+  backorderAllowance?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -208,7 +214,8 @@ export async function createOrder(
   // El canal de precio lo define el canal de venta; el llamador no lo elige
   const priceChannel = priceChannelForSalesChannel(options.channel ?? 'web');
   const { lines, subtotal, problems } = await priceOrderItems(data.items, {
-    priceChannel
+    priceChannel,
+    backorderAllowance: options.backorderAllowance
   });
   if (problems.length > 0) {
     throw pricingProblemToError(problems[0]);
@@ -314,6 +321,14 @@ export async function updateOrderStatus(
       `Transición de estado inválida: ${order.status} -> ${data.status}. ` +
         `Estados válidos: ${validTransitions.join(', ')}`,
       400
+    );
+  }
+
+  // Con faltantes sin reponer no hay mercadería para preparar ni despachar
+  if (data.status === 'ready_to_ship' || data.status === 'shipped') {
+    await assertNoPendingBackorders(
+      orderId,
+      'El pedido tiene faltantes sin reponer. Marcá "Llegó" antes de prepararlo o enviarlo.'
     );
   }
 
@@ -671,6 +686,12 @@ export async function updateAdminOrder(
   await assertNoBlockingShipment(
     orderId,
     'El pedido tiene un envío activo con el transportista. Cancelá o descartá el envío antes de editar el pedido.'
+  );
+  // La edición reinserta los ítems y recalcula el stock con real_quantity completo: con un
+  // faltante pendiente descontaría unidades que todavía no llegaron
+  await assertNoPendingBackorders(
+    orderId,
+    'El pedido tiene faltantes sin reponer. Marcá "Llegó" antes de editarlo.'
   );
 
   // Validate address belongs to the order's user and is active. Sin chequeo de zona: los

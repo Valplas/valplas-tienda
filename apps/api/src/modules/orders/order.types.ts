@@ -132,6 +132,13 @@ export interface OrderItemWithProduct extends OrderItem {
   product_image?: string;
   /** Texto de la presentación al comprar (null en órdenes anteriores) */
   presentation_label_snapshot?: string | null;
+  /** Solo en el detalle (findOrderWithDetails); los listados con includeItems no los traen. */
+  bundle_size_snapshot?: number;
+  real_quantity?: number;
+  /** Unidades vendidas sin stock a reponer (faltante confirmado del bot); 0 si no hubo. */
+  backorder_units?: number;
+  /** Cuándo se marcó "Llegó"; null = faltante pendiente. */
+  backorder_arrived_at?: Date | null;
 }
 
 export interface CreateOrderInput {
